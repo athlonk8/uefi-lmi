@@ -8,9 +8,10 @@ image's ramdisk, so a payload passed as --ramdisk never reaches the firmware.
 Mu-Silicium's BootShim already understands a payload appended after the firmware
 volume when it is built with -DPAYLOAD_BASE: a "XNUP" tag and a 32-bit size,
 which it copies to that address as it boots. UniXNURamDiskDxe then publishes the
-same window (lmi.toml asks for 0x93200000 and MemoryMapLib reserves 64 MiB
-there), and its own fallback ignores whatever unusable initrd the boot loader
-reported.
+same window, and its own fallback ignores whatever unusable initrd the boot
+loader reported. The address and the size of the window are lmi.toml
+[payload_window]: the firmware memory map reserves it there, scripts/adapt.py
+compares the two, and the payload has to fit it.
 
 kernel field = gzip(BootShim + FD + XNUP + payload) + device tree, ramdisk empty.
 """
@@ -68,7 +69,9 @@ def main():
     ap.add_argument('--fd', required=True, type=Path)
     ap.add_argument('--payload', required=True, type=Path)
     ap.add_argument('--dtb', required=True, type=Path)
-    ap.add_argument('--payload-base', default='0x93200000')
+    ap.add_argument('--payload-base', default=None,
+                    help='accepted so that older callers keep working, and not used: '
+                         'lmi.toml [payload_window] decides where the payload goes')
     ap.add_argument('--out', required=True, type=Path)
     args = ap.parse_args()
 
@@ -78,12 +81,19 @@ def main():
     image = dict(base=0, header_version=0, kernel_offset=0x8000, tags_offset=0x1e00000, pagesize=PAGE)
     image.update(cfg.get('boot_image', {}))
     requires_header = cfg.get('boot_shim', {}).get('requires_kernel_header', True)
-    payload_base = int(args.payload_base, 16)
+    window = cfg['payload_window']
+    payload_base, window_size = window['base'], window['size']
+    if args.payload_base is not None and int(args.payload_base, 16) != payload_base:
+        print(f'--payload-base {args.payload_base} is not used: lmi.toml [payload_window] '
+              f'puts the window at {payload_base:#x}')
 
     firmware = args.fd.read_bytes()
     if len(firmware) != size:
         sys.exit(f'firmware volume is {len(firmware):#x} bytes, the config says {size:#x}')
     payload = args.payload.read_bytes()
+    if len(payload) > window_size:
+        sys.exit(f'the payload is {len(payload):#x} bytes; it does not fit the {window_size:#x}-byte '
+                 'window the firmware reserves (lmi.toml [payload_window])')
     tree = args.dtb.read_bytes()
     if tree[:4] != b'\xd0\x0d\xfe\xed' or struct.unpack_from('>I', tree, 4)[0] != len(tree):
         sys.exit('invalid compiled device tree')

@@ -17,16 +17,6 @@ gMemoryDescriptor[] = {
   {"SMEM",              0x80900000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"TZApps Reserved",   0x80B00000, 0x05500000, HobOnlyNoCacheSetting, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"PIL Reserved",      0x86000000, 0x0D200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
-  // The payload ramdisk lands here (boot image ramdisk_addr 0x13200000 plus the
-  // DDR base). Carve it out of the conventional region so the DXE core never
-  // hands it out, and keep it mapped: publishing the payload while the boot
-  // loader's address was outside the map ended in a second-level translation
-  // fault in ArmCpuDxe's exception handler.
-  //
-  // 86 MiB: the FAT payload carries the ~52 MiB kernel, the trust cache and the
-  // 32 MiB Data seed. The former "RAM Partition" window at 0x97200000 is gone:
-  // nothing here needed it and the payload has to grow past it.
-  {"Payload Ramdisk",   0x93200000, 0x05600000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
   {"DXE Heap",          0x98900000, 0x03300000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
   {"Sched Heap",        0x9BC00000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},
   {"Display Reserved",  0x9C000000, 0x02400000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
@@ -66,6 +56,26 @@ gMemoryDescriptor[] = {
   {"SMMU",              0x15000000, 0x000D0000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE},
   {"APSS_HM",           0x17800000, 0x0d981000, AddDev, MMAP_IO, UNCACHEABLE, MmIO,   NS_DEVICE},
   {"Display Dump Reserved", 0xB0400000, 0x01000000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
+  // The payload volume lands here: BootShim copies it to PAYLOAD_BASE before the
+  // firmware starts (scripts/pack_bootimg.py builds it with -DPAYLOAD_BASE) and
+  // UniXNURamDiskDxe publishes the window (scripts/adapt.py writes its base and
+  // size). Carve it out of the conventional memory so the DXE core never hands it
+  // out, and keep it in this table: the MMU is configured from the table before
+  // DXE, and a window outside it faulted in ArmCpuDxe's exception handler.
+  //
+  // 192 MiB at 0xB2000000, above the display dump region and below 4 GiB, where
+  // no other entry of this table and no reserved range of the handset's device
+  // tree lies. The base and the size are Resources/Configs/lmi.toml
+  // [payload_window]; scripts/adapt.py compares this entry with it.
+  //
+  // The window used to be 86 MiB at 0x93200000, where the boot image header asks
+  // for its ramdisk. The payload of the root stage grew past that: its kernel
+  // carries two signed hash tables, 70 MiB, and the cloud build adds a 32 MiB
+  // Data seed to the same volume. Growing in place took the DXE heap, which the
+  // DXE core and every driver dispatched before RamManagerDxe allocate from. The
+  // ramdisk field of the boot image stays empty on this handset, so nothing
+  // loads at 0x93200000.
+  {"Payload Ramdisk",   0xB2000000, 0x0C000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
 };
 
 VOID

@@ -26,8 +26,28 @@ append_dtb = true
 header_version = 1
 base = 0x00000000
 kernel_offset = 0x00008000
-# ramdisk_addr = DDR base (0x80000000) + this, and lmiPkg's MemoryMapLib reserves
-# the matching 64 MiB at 0x93200000 so the payload stays inside the MMU map.
+# The ramdisk field of the boot image stays empty: this handset's boot loader takes
+# the initrd from its own vendor ramdisks and ignores it (scripts/pack_bootimg.py).
+# The payload rides in the kernel field, and BootShim copies it to [payload_window].
 ramdisk_offset = 0x13200000
 tags_offset = 0x00000100
 pagesize = 4096
+
+[payload_window]
+# Where BootShim copies the payload volume before the firmware starts, and the
+# size of the window the firmware reserves for it. Three places have to agree:
+# BootShim (-DPAYLOAD_BASE, scripts/pack_bootimg.py), UniXNURamDiskDxe
+# (scripts/adapt.py) and the memory map of the firmware
+# (Platforms/Xiaomi/lmiPkg/Library/MemoryMapLib/MemoryMapLib.c, the
+# "Payload Ramdisk" entry), which scripts/adapt.py compares with these values.
+#
+# 192 MiB at 0xB2000000: DRAM above the display dump region (0xB0400000 + 16 MiB)
+# and below 4 GiB, where no entry of the memory map and no reserved range of the
+# handset's device tree (DeviceTree/lmi.dtb, /reserved-memory) lies. It is a
+# value of this firmware, not a measurement on the handset: the first boot of an
+# image packed for it is the test.
+#
+# The FAT volume itself is as large as [payload] size_mib of board.toml says and
+# must fit the window; scripts/pack_bootimg.py refuses one that does not.
+base = 0xB2000000
+size = 0x0C000000

@@ -20,6 +20,7 @@ the pinned source has drifted.
 """
 import argparse
 import sys
+import tomllib
 from pathlib import Path
 
 IMAGE_SIZE_OLD = (
@@ -110,14 +111,39 @@ def patch_entry_arg(uefi):
         'SEC: dec guid')
 
 
+def payload_window():
+    """The payload window of Resources/Configs/lmi.toml, checked against the firmware memory map.
+
+    BootShim copies the payload volume to this address before the firmware starts,
+    UniXNURamDiskDxe publishes it as a block device, and the memory map of the
+    firmware has to reserve it, or the DXE core hands it out. The three are built
+    from two files; a mismatch is a firmware that overwrites its own payload, so
+    the values are compared here, in every job, before anything is built.
+    """
+    root = Path(__file__).resolve().parents[1]
+    window = tomllib.loads((root / 'Resources/Configs/lmi.toml').read_text(encoding='utf-8'))['payload_window']
+    base, size = window['base'], window['size']
+    memory_map = root / 'Platforms/Xiaomi/lmiPkg/Library/MemoryMapLib/MemoryMapLib.c'
+    entry = next((line for line in memory_map.read_text(encoding='utf-8').splitlines()
+                  if line.lstrip().startswith('{"Payload Ramdisk"')), None)
+    if entry is None or f'0x{base:08X}, 0x{size:08X}' not in entry:
+        sys.exit(f'payload window: lmi.toml says {base:#x} + {size:#x}, and the "Payload Ramdisk" '
+                 f'entry of {memory_map.name} does not')
+    return base, size
+
+
 def patch_ramdisk(unixnu):
-    """Fall back to the reserved window when the boot loader's initrd is unusable.
+    """Publish the reserved payload window.
 
     The lmi boot loader reports an initrd address outside the RAM the firmware
     maps, and reading it faults (ArmCpuDxe reports a second-level translation
-    fault). lmi.toml asks for ramdisk_addr 0x93200000 and MemoryMapLib reserves
-    exactly that 64 MiB, so use it whenever the reported value cannot work.
+    fault); the x0 it hands over is no usable FDT either. The payload volume does
+    not arrive as an initrd on this handset: BootShim copies it into the window of
+    lmi.toml [payload_window], which the firmware memory map reserves, so that
+    window is published whenever the reported values cannot work.
     """
+    base, size = payload_window()
+    at, length = f'0x{base:X}ULL', f'0x{size:X}ULL'
     text_edit(
         unixnu / 'package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c',
         '  StartProp = FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength);\n'
@@ -136,19 +162,19 @@ def patch_ramdisk(unixnu):
         '  if ((StartProp == NULL) || (EndProp == NULL) ||\n'
         '      ((StartLength != 4) && (StartLength != 8)) || ((EndLength != 4) && (EndLength != 8)))\n'
         '  {\n'
-        '    // lmi: no initrd was reported; use the window the boot image header asks\n'
-        '    // for and the firmware memory map reserves for it.\n'
-        '    Start = 0x93200000ULL;\n'
-        '    End   = Start + 0x5600000ULL;\n'
+        '    // lmi: no initrd was reported; use the window BootShim copies the payload\n'
+        '    // into and the firmware memory map reserves for it (lmi.toml).\n'
+        '    Start = ' + at + ';\n'
+        '    End   = Start + ' + length + ';\n'
         '    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in /chosen; using 0x%lx\\n", Start));\n'
         '  } else {\n'
         '    Start = ReadCells (StartProp, StartLength / 4);\n'
         '    End   = ReadCells (EndProp, EndLength / 4);\n'
-        '    if ((Start < 0x80000000ULL) || ((End - Start) != 0x5600000ULL)) {\n'
-        '      // lmi: the reported range is outside the mapped RAM or the wrong size.\n'
-        '      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: initrd 0x%lx-0x%lx unusable; using 0x93200000\\n", Start, End));\n'
-        '      Start = 0x93200000ULL;\n'
-        '      End   = Start + 0x5600000ULL;\n'
+        '    if ((Start < 0x80000000ULL) || ((End - Start) != ' + length + ')) {\n'
+        '      // lmi: the reported range is outside the mapped RAM or not the window.\n'
+        '      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: initrd 0x%lx-0x%lx unusable; using ' + f'{base:#x}' + '\\n", Start, End));\n'
+        '      Start = ' + at + ';\n'
+        '      End   = Start + ' + length + ';\n'
         '    }\n'
         '  }\n',
         'ramdisk fallback window')
@@ -156,7 +182,7 @@ def patch_ramdisk(unixnu):
     # The boot loader's x0 is not a usable FDT on this board: it points outside
     # the RAM the firmware maps (ArmCpuDxe reports a second-level translation
     # fault with FAR equal to that pointer). Never dereference it in that case;
-    # publish the reserved window the boot image asked for.
+    # publish the reserved payload window.
     text_edit(
         unixnu / 'package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c',
         '  DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: initrd block device 0x%lx size 0x%lx %r\\n", Start, End - Start, Status));\n'
@@ -173,7 +199,7 @@ def patch_ramdisk(unixnu):
         '  EFI_STATUS  Status;\n'
         '  EFI_HANDLE  Handle;\n'
         '\n'
-        '  mRamBase                = (UINT8 *)(UINTN)0x93200000ULL;\n'
+        '  mRamBase                = (UINT8 *)(UINTN)' + at + ';\n'
         '  mMedia.MediaId          = 1;\n'
         '  mMedia.RemovableMedia   = FALSE;\n'
         '  mMedia.MediaPresent     = TRUE;\n'
@@ -182,7 +208,7 @@ def patch_ramdisk(unixnu):
         '  mMedia.WriteCaching     = FALSE;\n'
         '  mMedia.BlockSize        = RAM_BLOCK_SIZE;\n'
         '  mMedia.IoAlign          = 1;\n'
-        '  mMedia.LastBlock        = (0x5600000ULL / RAM_BLOCK_SIZE) - 1;\n'
+        '  mMedia.LastBlock        = (' + length + ' / RAM_BLOCK_SIZE) - 1;\n'
         '\n'
         '  Handle = NULL;\n'
         '  Status = gBS->InstallMultipleProtocolInterfaces (\n'
@@ -193,7 +219,7 @@ def patch_ramdisk(unixnu):
         '                  &mBlockIo,\n'
         '                  NULL\n'
         '                  );\n'
-        '  DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: reserved window 0x93200000 size 0x4000000 %r\\n", Status));\n'
+        '  DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: reserved window ' + f'{base:#x} size {size:#x}' + ' %r\\n", Status));\n'
         '}\n',
         'ramdisk publish window')
     text_edit(

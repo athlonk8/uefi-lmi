@@ -79,9 +79,46 @@ Project-Silicium v4.0 的 SEC 入口 `AArch64/ModuleEntryPoint.S` 在进入 C �
 这种镜像（Load Error），所以 `BootShim.S` 写的是裸卷大小；脚本放宽该校验，运行前会断言
 上游未被改动。
 
+### payload 窗口（`Resources/Configs/lmi.toml` 的 `[payload_window]`）
+
+这台手机的 bootloader 忽略 boot image 的 ramdisk 字段，所以 payload（装着内核的 FAT 卷）放在
+kernel 字段里，由 `BootShim`（以 `-DPAYLOAD_BASE` 编译）在固件启动前拷进一个固件为它保留的
+DRAM 窗口，再由 `UniXNURamDiskDxe` 把这个窗口发布成块设备。窗口的基址和大小只写在
+`lmi.toml` 的 `[payload_window]`：192 MiB，基址 `0xB2000000`，在显示转储区
+（`0xB0400000` + 16 MiB）之上、4 GiB 之下。内存表里没有别的条目落在那里，
+`DeviceTree/lmi.dtb` 的 `/reserved-memory` 里也没有保留区。
+
+改这两个值时三处必须一致，`scripts/adapt.py` 在每个作业开头核对，不一致就直接失败：
+
+1. `BootShim` 的 `PAYLOAD_BASE`（`scripts/pack_bootimg.py` 从 `lmi.toml` 读）；
+2. `UniXNURamDiskDxe` 的窗口基址与块数（`scripts/adapt.py` 写入）；
+3. 固件内存表的 `Payload Ramdisk` 条目（`Platforms/Xiaomi/lmiPkg/Library/MemoryMapLib/MemoryMapLib.c`）。
+
+`pack_bootimg.py` 拒绝放不进窗口的 payload；FAT 卷的大小是设备仓库 `board.toml` 的
+`[payload] size_mib`。窗口原来在 `0x93200000`，工作流 `build-uefi.yml` 仍以
+`--payload-base 0x93200000` 调用打包脚本：这个参数现在不起作用（脚本会打印一行提示），
+以 `lmi.toml` 为准。
+
+### `BootShim/BootShim.S` 的拷贝方向
+
+bootloader 把 kernel 字段（shim + 固件卷 + payload）解压到哪里，shim 不知道。原来的
+shim 一律正向拷贝；如果镜像被加载成横跨窗口起点，正向拷贝会读到已经写坏的源数据，
+payload 就是坏的。上游的 86 MiB 窗口在 `0x93200000`，从来没有碰上这种情况；192 MiB
+的 payload 和新位置让这种情况变得可能。
+
+现在的 `CopyBlock` 在“目的地址落在源区间内部”时从末尾往前拷，其余情况仍正向；payload
+先拷，窗口盖住固件卷的源时则固件卷先拷。`BootShim` 的其余行为不变：无 `XNUP` 标签时
+只搬固件卷，`x1` 已等于 `FD_BASE` 时什么都不拷。
+
+这段代码在这台 Mac 上原生执行过（开发机上的测试，不在仓库里）：板上地址和尺寸、
+不带 payload 的编译、另一组地址和尺寸，共 59 个用例全过；同样的测试跑上游原来的
+shim，16 个横跨用例失败。真机上还没有跑过。
+
 ## 改动前须知
 
 - 固件基址/大小（`0x9FC00000` / `0x300000`）是历史 lmi 值，编译进 BootShim 并由
   `unixnu bootimg` 复核；换机或换分区布局前先确认。
 - `lmi.dsc` / `lmi.fdf` 里的四个模块顺序不要动，`UniXNURamDiskDxe` 必须在读取负载配置前就绪。
+- payload 窗口（`0xB2000000` / 192 MiB）是这套固件自己选的值，不是在手机上量出来的：
+  它的依据是内存表和设备树的保留区，第一次用它打包的镜像能不能启动就是它的检验。
 - 文件头保持上游 BSD-2-Clause-Patent 声明。
