@@ -279,14 +279,6 @@ def patch_adt_root_uuid(unixnu):
 
 
 def patch_ram_block(unixnu):
-    # payload.py forwards this flag, while devicetree.generate chooses the
-    # packed mapping from the board profile.
-    text_edit(
-        unixnu / 'scripts/make-adt.py',
-        "parser.add_argument('--data-ramdisk', action='store_true')\n",
-        "parser.add_argument('--data-ramdisk', '--packed-data-ramdisk', action='store_true')\n",
-        'adt packed Data ramdisk')
-
     # The archive names and compiled object names differ. Verify the exact
     # objects against their audit records before sharing their bindings.
     text_edit(
@@ -301,10 +293,45 @@ def patch_ram_block(unixnu):
         'RAM and Virtio storage object names')
 
 
+def patch_ram_block_driver(unixnu):
+    path = unixnu / 'drivers/RamBlock/NativeRamBlock.cpp'
+    source = path.read_text(encoding='utf-8')
+    marker = '// lmi: retain the loader seed and use the UFS write-through interface.'
+    if marker in source:
+        print('RamBlock compatibility: already applied')
+        return
+
+    def replace(old, new):
+        nonlocal source
+        if source.count(old) != 1:
+            sys.exit(f'RamBlock compatibility: pinned source moved near {old.splitlines()[0]}')
+        source = source.replace(old, new, 1)
+
+    def remove_range(start, end):
+        if source.count(start) != 1 or source.count(end) != 1:
+            sys.exit(f'RamBlock compatibility: pinned source moved near {start.strip()}')
+        begin = source.index(start)
+        replace(source[begin:source.index(end, begin)], '')
+
+    # The iPadOS 17 baseline cannot safely return loader pages to the VM.
+    replace('bool ml_static_mfree_prepare(vm_offset_t, vm_size_t) __attribute__((weak_import));\n', '')
+    remove_range('  // A packed seed was copied page by page into this disk',
+                 '  memcpy(native_ram_block_seed_sha256,seedHash,32);')
+    # The pinned SM8250 UFS driver exposes synchronous writes only.
+    replace('int native_ufs_store_write_cached(uint64_t, uint32_t, const void *) __attribute__((weak_import));\n', '')
+    replace('return cached ? native_ufs_store_write_cached(b, n, s) : native_ufs_store_write(b, n, s);',
+            'return native_ufs_store_write(b, n, s);')
+    remove_range('        // Direct and read-write: write back',
+                 '        // Direct mode: the staging pool')
+    path.write_text(marker + '\n' + source, encoding='utf-8')
+    print('RamBlock compatibility: applied')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--unixnu', required=True, type=Path, help='UniXNU checkout')
     parser.add_argument('--uefi', type=Path, help='Mu-Silicium checkout (SEC handoff)')
+    parser.add_argument('--ram-block-driver', action='store_true', help='adapt the fetched RamBlock driver')
     args = parser.parse_args()
 
     text_edit(args.unixnu / 'scripts/unixnu/bootimg.py',
@@ -314,6 +341,8 @@ def main():
     patch_userdata_chunk(args.unixnu)
     patch_adt_root_uuid(args.unixnu)
     patch_ram_block(args.unixnu)
+    if args.ram_block_driver:
+        patch_ram_block_driver(args.unixnu)
     if args.uefi:
         patch_entry_arg(args.uefi)
 

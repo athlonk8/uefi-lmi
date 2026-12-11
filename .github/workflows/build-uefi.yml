@@ -275,6 +275,7 @@ jobs:
       - name: Prepare the packed Data seed
         run: |
           if grep -Eq '^packed_data_ramdisk *= *true$' lmipro/board.toml; then
+            python3 -I overlay/scripts/adapt.py --unixnu unixnu --ram-block-driver
             python3 -I overlay/scripts/prepare-packed-data.py unixnu data-seed lmipro/configs/lmipro_defconfig
           fi
 
