@@ -278,6 +278,29 @@ def patch_adt_root_uuid(unixnu):
         'adt root uuid')
 
 
+def patch_ram_block(unixnu):
+    # payload.py forwards this flag, while devicetree.generate chooses the
+    # packed mapping from the board profile.
+    text_edit(
+        unixnu / 'scripts/make-adt.py',
+        "parser.add_argument('--data-ramdisk', action='store_true')\n",
+        "parser.add_argument('--data-ramdisk', '--packed-data-ramdisk', action='store_true')\n",
+        'adt packed Data ramdisk')
+
+    # The archive names and compiled object names differ. Verify the exact
+    # objects against their audit records before sharing their bindings.
+    text_edit(
+        unixnu / 'scripts/build-xnu-4k-baseline.sh',
+        "for archive, record in zip(sys.argv[1:], records):\n"
+        "    path = Path(archive)\n"
+        "    obj = path.with_name(path.stem.removeprefix('lib') + '.o')\n",
+        "for archive, record, component in zip(sys.argv[1:], records, ('NativeVirtioBlock', 'NativeRamBlock')):\n"
+        "    if record.get('component') != component:\n"
+        "        raise SystemExit(f'Wrong storage binding report for {component}')\n"
+        "    obj = Path(archive).with_name(component + '.o')\n",
+        'RAM and Virtio storage object names')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--unixnu', required=True, type=Path, help='UniXNU checkout')
@@ -290,6 +313,7 @@ def main():
     patch_ramdisk(args.unixnu)
     patch_userdata_chunk(args.unixnu)
     patch_adt_root_uuid(args.unixnu)
+    patch_ram_block(args.unixnu)
     if args.uefi:
         patch_entry_arg(args.uefi)
 
