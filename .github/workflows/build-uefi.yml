@@ -48,9 +48,13 @@ on:
         required: false
         default: macos-26
       alternate_runner:
-        description: The pool of every second attempt when no runner was acquired (empty for none)
+        description: The pool of every second attempt of a retry chain (empty for none)
         required: false
         default: macos-26-intel
+      primary_runner:
+        description: Set by the workflow for the attempt it starts itself; leave empty
+        required: false
+        default: ""
       retry_limit:
         description: How many further attempts the workflow starts by itself when a macOS job got no runner
         required: false
@@ -177,9 +181,7 @@ jobs:
     # skipped, and the seed stays optional.
     needs: [firmware, userdata]
     if: always() && needs.firmware.result == 'success'
-    # Every second attempt of the chain takes alternate_runner: when one pool is short,
-    # the next attempt does not wait for it again.
-    runs-on: ${{ (inputs.alternate_runner != '' && fromJSON(inputs.retry_count || '0') % 2 == 1) && inputs.alternate_runner || inputs.macos_runner }}
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 360
     env:
       UNIXNU_REPO: ${{ inputs.unixnu_repo }}
@@ -364,9 +366,7 @@ jobs:
     # not change when only the firmware or the payload does.
     if: ${{ !inputs.skip_userdata }}
     needs: firmware
-    # Every second attempt of the chain takes alternate_runner: when one pool is short,
-    # the next attempt does not wait for it again.
-    runs-on: ${{ (inputs.alternate_runner != '' && fromJSON(inputs.retry_count || '0') % 2 == 1) && inputs.alternate_runner || inputs.macos_runner }}
+    runs-on: ${{ inputs.macos_runner }}
     timeout-minutes: 360
     env:
       UNIXNU_REPO: ${{ inputs.unixnu_repo }}
@@ -476,7 +476,8 @@ jobs:
     # minutes ("The job was not acquired by Runner of type hosted"), which the
     # arm64 macOS pool causes at some hours. Such a job ran no step and cost
     # nothing, so the next attempt starts by itself: up to retry_limit times,
-    # every second attempt on alternate_runner. A job that ran and failed is not
+    # alternating between macos_runner and alternate_runner. A job that ran and
+    # failed is not
     # retried, and a run cancelled by hand never gets here, because its jobs
     # that did not start yet are cancelled with it.
     needs: [firmware, userdata, payload]
@@ -495,6 +496,7 @@ jobs:
       SKIP_USERDATA: ${{ inputs.skip_userdata }}
       MACOS_RUNNER: ${{ inputs.macos_runner }}
       ALTERNATE_RUNNER: ${{ inputs.alternate_runner }}
+      PRIMARY_RUNNER: ${{ inputs.primary_runner }}
       RETRY_LIMIT: ${{ inputs.retry_limit }}
       RETRY_COUNT: ${{ inputs.retry_count }}
       REF: ${{ github.ref }}
@@ -524,9 +526,11 @@ jobs:
             exit 0
           fi
           next=$((count + 1))
+          # The chain alternates between its first pool and alternate_runner.
+          primary=${PRIMARY_RUNNER:-$MACOS_RUNNER}
           runner=$MACOS_RUNNER
-          if [ -n "$ALTERNATE_RUNNER" ] && [ $((next % 2)) -eq 1 ]; then
-            runner=$ALTERNATE_RUNNER
+          if [ -n "$ALTERNATE_RUNNER" ]; then
+            if [ "$MACOS_RUNNER" = "$primary" ]; then runner=$ALTERNATE_RUNNER; else runner=$primary; fi
           fi
           echo "attempt $next: no runner acquired a macOS job; starting it on $runner"
           # GITHUB_TOKEN can dispatch a workflow; this is the one case where an
@@ -535,5 +539,6 @@ jobs:
             -f unixnu_repo="$UNIXNU_REPO" -f unixnu_ref="$UNIXNU_REF" \
             -f device_repo="$DEVICE_REPO" -f device_ref="$DEVICE_REF" \
             -f mu_commit="$MU_COMMIT" -f unique_chip_id="$UNIQUE_CHIP_ID" \
-            -f skip_userdata="$SKIP_USERDATA" -f macos_runner="$MACOS_RUNNER" \
-            -f alternate_runner="$ALTERNATE_RUNNER" -f retry_limit="$RETRY_LIMIT" -f retry_count="$next"
+            -f skip_userdata="$SKIP_USERDATA" -f macos_runner="$runner" \
+            -f alternate_runner="$ALTERNATE_RUNNER" -f primary_runner="$primary" \
+            -f retry_limit="$RETRY_LIMIT" -f retry_count="$next"

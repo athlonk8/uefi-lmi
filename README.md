@@ -32,7 +32,7 @@ Redmi K30 Pro（`lmi`，SM8250）的 Mu-Silicium 板级 overlay，按 UniXNU 的
 | `skip_userdata` | `false` |
 | `macos_runner` | `macos-26`（arm64 池） |
 | `alternate_runner` | `macos-26-intel`（x64 池；留空则不换池） |
-| `retry_limit` / `retry_count` | `8` / `0` |
+| `retry_limit` / `retry_count` / `primary_runner` | `8` / `0` / 空 |
 
 作业：
 
@@ -51,10 +51,10 @@ GitHub 在 arm64 macOS 池紧张时，会把 15 分钟内没被 runner 接走的
 跑了之后失败的，它就用同样的参数再触发一次工作流，最多 `retry_limit` 次。**手动取消**
 的 run 不会走到这一步，因为它剩下的作业会一起被取消。
 
-两个 macOS 作业的 runner 由 `macos_runner` 决定；设了 `alternate_runner` 时，重试链里
-**第奇数次尝试**（`retry_count` 为奇数）用它，第偶数次用 `macos_runner`。`macos-26`
-（arm64）和 `macos-26-intel`（x64）两个镜像带的是同一个 Xcode 26.6。`retry_count` 由
-`retry` 作业自己传递，手动触发时不要改。
+两个 macOS 作业的 runner 由 `macos_runner` 决定；设了 `alternate_runner` 时，重试链在
+`macos_runner` 和 `alternate_runner` 两个池之间轮流。`macos-26`（arm64）和
+`macos-26-intel`（x64）两个镜像带的是同一个 Xcode 26.6。`retry_count` 和
+`primary_runner` 由 `retry` 作业自己传递，手动触发时不要改。
 
 ### 当前限制
 
