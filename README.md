@@ -31,7 +31,7 @@ Redmi K30 Pro（`lmi`，SM8250）的 Mu-Silicium 板级 overlay，按 UniXNU 的
 | `unique_chip_id` | `0x8011`（占位值，见下） |
 | `skip_userdata` | `false` |
 | `macos_runner` | `macos-26`（arm64 池） |
-| `alternate_runner` | `macos-26-intel`（x64 池；留空则不换池） |
+| `alternate_runner` | 空（不换池；原因见下） |
 | `retry_limit` / `retry_count` / `primary_runner` | `8` / `0` / 空 |
 
 作业：
@@ -52,9 +52,14 @@ GitHub 在 arm64 macOS 池紧张时，会把 15 分钟内没被 runner 接走的
 的 run 不会走到这一步，因为它剩下的作业会一起被取消。
 
 两个 macOS 作业的 runner 由 `macos_runner` 决定；设了 `alternate_runner` 时，重试链在
-`macos_runner` 和 `alternate_runner` 两个池之间轮流。`macos-26`（arm64）和
-`macos-26-intel`（x64）两个镜像带的是同一个 Xcode 26.6。`retry_count` 和
-`primary_runner` 由 `retry` 作业自己传递，手动触发时不要改。
+`macos_runner` 和 `alternate_runner` 两个池之间轮流。`retry_count` 和 `primary_runner` 由
+`retry` 作业自己传递，手动触发时不要改。
+
+`macos-26-intel`（x64 池）**目前不能用来构建 payload**，所以 `alternate_runner` 默认留空。
+两个镜像带的是同一个 Xcode 26.6，但 Homebrew 不为 Intel 版 macOS 26 提供 bottle：`llvm`、
+`lld`、`mtools` 的标签只有 arm64 和 Linux，`dtc`、`unifdef` 的 Intel 标签只到 sonoma。于是
+“Install the host tools”一步在 x64 runner 上要从源码编译 LLVM：同一条 `brew install` 在
+arm64 镜像上 47 秒（run 48681815929），在 x64 上两个多小时后仍未结束（run 48683921385）。
 
 ### 当前限制
 

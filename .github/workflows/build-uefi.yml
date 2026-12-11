@@ -44,13 +44,13 @@ on:
         type: boolean
         default: false
       macos_runner:
-        description: Runner label of the two macOS jobs (macos-26 is the arm64 pool, macos-26-intel the x64 pool; both carry Xcode 26.6)
+        description: Runner label of the two macOS jobs. macos-26 is the arm64 pool; macos-26-intel (x64) carries the same Xcode 26.6 but cannot install the host tools in reasonable time (see README)
         required: false
         default: macos-26
       alternate_runner:
-        description: The pool of every second attempt of a retry chain (empty for none)
+        description: The pool of every second attempt of a retry chain (empty for none). Leave it empty while macos-26-intel has no Homebrew bottles
         required: false
-        default: macos-26-intel
+        default: ""
       primary_runner:
         description: Set by the workflow for the attempt it starts itself; leave empty
         required: false
