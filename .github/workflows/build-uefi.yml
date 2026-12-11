@@ -43,6 +43,22 @@ on:
         description: Skip the userdata root image job (it is unchanged after the first flash)
         type: boolean
         default: false
+      macos_runner:
+        description: Runner label of the two macOS jobs (macos-26 is the arm64 pool, macos-26-intel the x64 pool; both carry Xcode 26.6)
+        required: false
+        default: macos-26
+      alternate_runner:
+        description: The pool of every second attempt when no runner was acquired (empty for none)
+        required: false
+        default: macos-26-intel
+      retry_limit:
+        description: How many further attempts the workflow starts by itself when a macOS job got no runner
+        required: false
+        default: "8"
+      retry_count:
+        description: Set by the workflow for the attempt it starts itself; leave at 0
+        required: false
+        default: "0"
 
 permissions:
   contents: read
@@ -161,7 +177,9 @@ jobs:
     # skipped, and the seed stays optional.
     needs: [firmware, userdata]
     if: always() && needs.firmware.result == 'success'
-    runs-on: macos-26
+    # Every second attempt of the chain takes alternate_runner: when one pool is short,
+    # the next attempt does not wait for it again.
+    runs-on: ${{ (inputs.alternate_runner != '' && fromJSON(inputs.retry_count || '0') % 2 == 1) && inputs.alternate_runner || inputs.macos_runner }}
     timeout-minutes: 360
     env:
       UNIXNU_REPO: ${{ inputs.unixnu_repo }}
@@ -308,8 +326,9 @@ jobs:
       - name: Pack the boot image with the payload in the kernel
         # lmi's boot loader ignores the boot image's own ramdisk (like the 3a in
         # UniXNU's asteroids record), so the payload rides after the firmware
-        # volume as an XNUP block that BootShim copies to 0x93200000, and the
-        # ramdisk field stays empty.
+        # volume as an XNUP block that BootShim copies into the window of
+        # lmi.toml [payload_window] (0xB2000000), and the ramdisk field stays
+        # empty. The packer takes the window from lmi.toml.
         run: |
           fd=$(find artifact -name 'SILICIUM_UEFI.fd' | head -1)
           test -n "$fd" || { echo 'the firmware artifact is missing the FD'; exit 1; }
@@ -321,7 +340,6 @@ jobs:
             --fd "$fd" \
             --payload "$payload" \
             --dtb overlay/DeviceTree/lmi.dtb \
-            --payload-base 0x93200000 \
             --out "$out"
           ls -l "$out"
 
@@ -346,7 +364,9 @@ jobs:
     # not change when only the firmware or the payload does.
     if: ${{ !inputs.skip_userdata }}
     needs: firmware
-    runs-on: macos-26
+    # Every second attempt of the chain takes alternate_runner: when one pool is short,
+    # the next attempt does not wait for it again.
+    runs-on: ${{ (inputs.alternate_runner != '' && fromJSON(inputs.retry_count || '0') % 2 == 1) && inputs.alternate_runner || inputs.macos_runner }}
     timeout-minutes: 360
     env:
       UNIXNU_REPO: ${{ inputs.unixnu_repo }}
@@ -450,3 +470,70 @@ jobs:
             unixnu/out/**/userdata/userdata-root.json
           if-no-files-found: warn
           retention-days: 3
+
+  retry:
+    # GitHub cancels a job that no runner of its label acquires within about 15
+    # minutes ("The job was not acquired by Runner of type hosted"), which the
+    # arm64 macOS pool causes at some hours. Such a job ran no step and cost
+    # nothing, so the next attempt starts by itself: up to retry_limit times,
+    # every second attempt on alternate_runner. A job that ran and failed is not
+    # retried, and a run cancelled by hand never gets here, because its jobs
+    # that did not start yet are cancelled with it.
+    needs: [firmware, userdata, payload]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UNIXNU_REPO: ${{ inputs.unixnu_repo }}
+      UNIXNU_REF: ${{ inputs.unixnu_ref }}
+      DEVICE_REPO: ${{ inputs.device_repo }}
+      DEVICE_REF: ${{ inputs.device_ref }}
+      MU_COMMIT: ${{ inputs.mu_commit }}
+      UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
+      SKIP_USERDATA: ${{ inputs.skip_userdata }}
+      MACOS_RUNNER: ${{ inputs.macos_runner }}
+      ALTERNATE_RUNNER: ${{ inputs.alternate_runner }}
+      RETRY_LIMIT: ${{ inputs.retry_limit }}
+      RETRY_COUNT: ${{ inputs.retry_count }}
+      REF: ${{ github.ref }}
+    steps:
+      - name: Start the next attempt when a macOS job got no runner
+        run: |
+          set -euo pipefail
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" --jq '
+            [.jobs[] | select(.name == "payload" or .name == "userdata")
+             | {name: .name, conclusion: .conclusion,
+                ran: ([.steps[] | select(.conclusion == "success")] | length)}]')
+          echo "$state"
+          left=$(echo "$state" | jq '[.[] | select(.conclusion == "cancelled" and .ran == 0)] | length')
+          failed=$(echo "$state" | jq '[.[] | select(.conclusion == "failure")] | length')
+          if [ "$failed" != 0 ]; then
+            echo 'a macOS job ran and failed: that is for the build log, not for another attempt'
+            exit 0
+          fi
+          if [ "$left" = 0 ]; then
+            echo 'no macOS job was left without a runner: nothing to start again'
+            exit 0
+          fi
+          count=${RETRY_COUNT:-0}
+          limit=${RETRY_LIMIT:-8}
+          if [ "$count" -ge "$limit" ]; then
+            echo "attempt $count of at most $limit: no further attempt"
+            exit 0
+          fi
+          next=$((count + 1))
+          runner=$MACOS_RUNNER
+          if [ -n "$ALTERNATE_RUNNER" ] && [ $((next % 2)) -eq 1 ]; then
+            runner=$ALTERNATE_RUNNER
+          fi
+          echo "attempt $next: no runner acquired a macOS job; starting it on $runner"
+          # GITHUB_TOKEN can dispatch a workflow; this is the one case where an
+          # event of the token starts a run.
+          gh workflow run build-uefi.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" \
+            -f unixnu_repo="$UNIXNU_REPO" -f unixnu_ref="$UNIXNU_REF" \
+            -f device_repo="$DEVICE_REPO" -f device_ref="$DEVICE_REF" \
+            -f mu_commit="$MU_COMMIT" -f unique_chip_id="$UNIQUE_CHIP_ID" \
+            -f skip_userdata="$SKIP_USERDATA" -f macos_runner="$MACOS_RUNNER" \
+            -f alternate_runner="$ALTERNATE_RUNNER" -f retry_limit="$RETRY_LIMIT" -f retry_count="$next"

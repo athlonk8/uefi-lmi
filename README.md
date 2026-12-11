@@ -29,13 +29,32 @@ Redmi K30 Pro（`lmi`，SM8250）的 Mu-Silicium 板级 overlay，按 UniXNU 的
 | `device_repo` / `device_ref` | `yang232138/lmipro` / `main` |
 | `mu_commit` | `e51cd877e31c8fbb322032dc4cb6715e83d25ad3` |
 | `unique_chip_id` | `0x8011`（占位值，见下） |
+| `skip_userdata` | `false` |
+| `macos_runner` | `macos-26`（arm64 池） |
+| `alternate_runner` | `macos-26-intel`（x64 池；留空则不换池） |
+| `retry_limit` / `retry_count` | `8` / `0` |
 
-两个作业：
+作业：
 
 - **firmware**（`ubuntu-latest`）：按文档构建固件卷并打一个裸 `boot.img`。
-- **payload**（`macos-26`）：XNU 内核步骤由 Xcode 驱动，所以在 Apple runner 上构建内核和 payload（FAT 卷 ramdisk），再打包成带启动项的 `boot.img`，artifact 名为 `lmi-boot-payload`。
+- **userdata**（macOS，`skip_userdata=false` 时）：`./unixnu build userdata` 生成根镜像 `userdata-root.img`，另出 Data 种子；artifact 名为 `lmi-userdata-root` 和 `lmi-data-seed`。
+- **payload**（macOS）：XNU 内核步骤由 Xcode 驱动，所以在 Apple runner 上构建内核和 payload（FAT 卷 ramdisk），再打包成带启动项的 `boot.img`，artifact 名为 `lmi-boot-payload`。
+- **retry**（`ubuntu-latest`）：见下。
 
 `unique_chip_id` 是 payload 的平台种子，`board.toml` 把它标为 `required`。默认值是占位值：它能验证构建链，但平台身份不是真机的，**不保证能启动到系统**。拿到真实种子后通过该输入或 secret 传入。
+
+### macOS runner 与自动重试
+
+GitHub 在 arm64 macOS 池紧张时，会把 15 分钟内没被 runner 接走的作业直接取消（注释是
+“The job was not acquired by Runner of type hosted”）。这种取消的作业一步都没跑，不花时间。
+`retry` 作业就是为它准备的：只要有一个 macOS 作业是这样被取消的，而且没有别的作业是
+跑了之后失败的，它就用同样的参数再触发一次工作流，最多 `retry_limit` 次。**手动取消**
+的 run 不会走到这一步，因为它剩下的作业会一起被取消。
+
+两个 macOS 作业的 runner 由 `macos_runner` 决定；设了 `alternate_runner` 时，重试链里
+**第奇数次尝试**（`retry_count` 为奇数）用它，第偶数次用 `macos_runner`。`macos-26`
+（arm64）和 `macos-26-intel`（x64）两个镜像带的是同一个 Xcode 26.6。`retry_count` 由
+`retry` 作业自己传递，手动触发时不要改。
 
 ### 当前限制
 
@@ -95,9 +114,9 @@ DRAM 窗口，再由 `UniXNURamDiskDxe` 把这个窗口发布成块设备。窗�
 3. 固件内存表的 `Payload Ramdisk` 条目（`Platforms/Xiaomi/lmiPkg/Library/MemoryMapLib/MemoryMapLib.c`）。
 
 `pack_bootimg.py` 拒绝放不进窗口的 payload；FAT 卷的大小是设备仓库 `board.toml` 的
-`[payload] size_mib`。窗口原来在 `0x93200000`，工作流 `build-uefi.yml` 仍以
-`--payload-base 0x93200000` 调用打包脚本：这个参数现在不起作用（脚本会打印一行提示），
-以 `lmi.toml` 为准。
+`[payload] size_mib`。窗口原来在 `0x93200000`，工作流 `build-uefi.yml` 原来以
+`--payload-base 0x93200000` 调用打包脚本：这个参数已经从工作流里去掉，脚本对仍在传它的
+调用方也只打印一行提示（参数不起作用），以 `lmi.toml` 为准。
 
 ### `BootShim/BootShim.S` 的拷贝方向
 
