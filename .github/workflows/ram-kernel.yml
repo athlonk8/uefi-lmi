@@ -34,12 +34,22 @@ jobs:
           git -C ../umi checkout -q --detach FETCH_HEAD
           test "$(git -C ../umi rev-parse HEAD)" = "$umi"
           python3 ../kernel165/display.py xnu-src/xnu-8796.121.2 ../umi
+          python3 ../kernel165/gpu.py xnu-src/xnu-8796.121.2 ../umi
           sed -nE 's/^CONFIG_HAKIOS_([A-Z0-9_]+)=y/# CONFIG_HAKIOS_\1 is not set/p' configs/common_defconfig > ram.config
           test "$(wc -l <ram.config)" -eq 25
+          # Keep the drivers the user sees as a phone: the GPU (the desktop was
+          # rendered by the CPU alone), the charger and the fuel gauge, the
+          # thermal and the CPU scaling. Storage and WLAN stay off: the RAM
+          # boot has no disk and no firmware for the radio.
+          for keep in ADRENO PMIC BATTERY BATTGUARD THERMAL CPUFREQ; do
+            sed -i "s/^# CONFIG_HAKIOS_${keep} is not set$/CONFIG_HAKIOS_${keep}=y/" ram.config
+          done
+          test "$(grep -c '^CONFIG_HAKIOS_.*=y$' ram.config)" -eq 6
           python3 tools/hakios-config.py kernel --config "$PWD/ram.config"
-          grep -F 'HAKIOS_DRIVERS = [  ]' xnu-src/xnu-8796.121.2/config/MASTER.hakios
+          grep -E 'HAKIOS_DRIVERS = \[ .+ \]' xnu-src/xnu-8796.121.2/config/MASTER.hakios
           grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
           grep hakios.display.c xnu-src/xnu-8796.121.2/bsd/conf/files
+          grep hakios.gpu.cpp xnu-src/xnu-8796.121.2/iokit/conf/files
           grep MiniIOMobileFramebuffer xnu-src/xnu-8796.121.2/iokit/conf/files
       - name: Prepare kernel headers and tools
         run: |
