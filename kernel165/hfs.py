@@ -19,6 +19,7 @@ import re
 import sys
 
 TREE, PORT, OSS = map(Path, sys.argv[1:])
+HERE = Path(__file__).parent
 REF = PORT / 'patches/kernel'
 
 CORE = """BTree.c BTreeAllocate.c BTreeMiscOps.c BTreeNodeOps.c BTreeNodeReserve.c
@@ -46,8 +47,8 @@ TARGET_CONDITIONALS = Path(__file__).with_name('TargetConditionals.h')
 
 MAKEFILE = """# Built-in Apple OSS HFS+
 HAKIOS_HFS_ROOT = $(SRCROOT)/bsd/hakios_hfs
-HAKIOS_HFS_OBJS = BTree.o BTreeAllocate.o BTreeMiscOps.o BTreeNodeOps.o BTreeNodeReserve.o BTreeScanner.o BTreeTreeOps.o BTreeWrapper.o CatalogUtilities.o FileExtentMapping.o FileIDsServices.o MacOSStubs.o UnicodeWrappers.o VolumeAllocation.o hfs_attrlist.o hfs_btreeio.o hfs_catalog.o hfs_chash.o hfs_cnode.o hfs_cprotect.o hfs_endian.o hfs_extents.o hfs_fsinfo.o hfs_hotfiles.o hfs_journal.o hfs_link.o hfs_lookup.o hfs_notification.o hfs_quota.o hfs_readwrite.o hfs_resize.o hfs_search.o hfs_vfsops.o hfs_vfsutils.o hfs_vnops.o hfs_xattr.o rangelist.o hfs_encodinghint.o hfs_encodings.o hakios_hfs_iokit.o
-$(foreach o,$(HAKIOS_HFS_OBJS),$(eval $(o)_CFLAGS_ADD += -include $(HAKIOS_HFS_ROOT)/hakios_hfs_compat.h -I$(HAKIOS_HFS_ROOT) -I$(HAKIOS_HFS_ROOT)/core -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wno-unused-parameter -Wno-sign-conversion -Wno-conversion))
+HAKIOS_HFS_OBJS = BTree.o BTreeAllocate.o BTreeMiscOps.o BTreeNodeOps.o BTreeNodeReserve.o BTreeScanner.o BTreeTreeOps.o BTreeWrapper.o CatalogUtilities.o FileExtentMapping.o FileIDsServices.o MacOSStubs.o UnicodeWrappers.o VolumeAllocation.o hfs_attrlist.o hfs_btreeio.o hfs_catalog.o hfs_chash.o hfs_cnode.o hfs_cprotect.o hfs_endian.o hfs_extents.o hfs_fsinfo.o hfs_hotfiles.o hfs_journal.o hfs_link.o hfs_lookup.o hfs_notification.o hfs_quota.o hfs_readwrite.o hfs_resize.o hfs_search.o hfs_vfsops.o hfs_vfsutils.o hfs_vnops.o hfs_xattr.o rangelist.o hfs_encodinghint.o hfs_encodings.o hakios_hfs_iokit.o hakios_hfs_extra.o
+$(foreach o,$(HAKIOS_HFS_OBJS),$(eval $(o)_CFLAGS_ADD += -include $(HAKIOS_HFS_ROOT)/hakios_hfs_compat.h -include $(HAKIOS_HFS_ROOT)/hakios_hfs_extra.h -I$(HAKIOS_HFS_ROOT) -I$(HAKIOS_HFS_ROOT)/core -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -Wno-unused-parameter -Wno-sign-conversion -Wno-conversion))
 hfs_encodings.o_CFLAGS_ADD += -Dhfs_allocated=hfs_encodings_allocated
 hfs_encodinghint.o_CFLAGS_ADD += -Dhfs_allocated=hfs_encodings_allocated
 """
@@ -91,7 +92,7 @@ def main():
     # beside the sources, so the whole of core/ and hfs_encodings/ goes in.
     # The IOKit glue of the OSS tree is for a kext and is not used: the port's
     # own is.
-    for sub, skip in (('core', ('hfs_iokit.cpp', 'hfs_iokit.h')), ('hfs_encodings', ())):
+    for sub, skip in (('core', ('hfs_iokit.cpp',)), ('hfs_encodings', ())):
         for src in sorted((OSS / sub).iterdir()):
             if not src.is_file() or src.name in skip or src.suffix not in ('.c', '.h'):
                 continue
@@ -105,6 +106,8 @@ def main():
     for rel, sha in GLUE.items():
         install(rel, (REF / Path(rel).name).read_bytes(), sha)
     install('bsd/hakios_hfs/TargetConditionals.h', TARGET_CONDITIONALS.read_bytes())
+    install('bsd/hakios_hfs/hakios_hfs_extra.h', (HERE / 'hakios_hfs_extra.h').read_bytes())
+    install('bsd/hakios_hfs/hakios_hfs_extra.c', (HERE / 'hakios_hfs_extra.c').read_bytes())
 
     # The build wiring.
     files = TREE / 'bsd/conf/files'
@@ -112,6 +115,7 @@ def main():
     entries = [f'bsd/hakios_hfs/core/{n}                  optional hakios_hfs' for n in CORE]
     entries += [f'bsd/hakios_hfs/hfs_encodings/{n} optional hakios_hfs' for n in ENCODINGS]
     entries.append('bsd/hakios_hfs/hakios_hfs_iokit.c            optional hakios_hfs')
+    entries.append('bsd/hakios_hfs/hakios_hfs_extra.c             optional hakios_hfs')
     files.write_text(text.rstrip('\n') + '\n' + '\n'.join(entries) + '\n')
     print('wired the HFS+ sources into bsd/conf/files')
 
