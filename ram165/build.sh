@@ -30,7 +30,10 @@ elif [[ "$1" == system ]]; then
     (cd userland && tail -n+3 prebuilt/userland/SHA256SUMS | sha256sum -c -)
     cp -a userland/{ios165,userland,tools,prebuilt} tree/
     cd tree
-    ln -s "$(command -v 7zz)" ./7z
+    archiver=$(command -v 7zz || command -v 7z)
+    "$archiver" i | sed -n '1,8p'
+    "$archiver" i | grep -i APFS
+    ln -s "$archiver" ./7z
     PATH="$PWD:$PATH" bash ios165/fetch.sh
     PREBUILT=1 REST=1 bash userland/build.sh
     cd userland

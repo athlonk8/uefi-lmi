@@ -10,11 +10,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [loader, system]
+        component: [system]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Install Linux dependencies
@@ -25,7 +25,7 @@ jobs:
           echo "PYTHONPATH=$RUNNER_TEMP/libs" >> "$GITHUB_ENV"
           df -h .
       - run: bash ram165/build.sh ${{ matrix.component }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: sealed-${{ matrix.component }}
           path: sealed/
