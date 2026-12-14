@@ -82,3 +82,82 @@ jobs:
           name: kernel-ram
           path: out/xnu-ram
           retention-days: 1
+
+  kernel-full:
+    # The persistent kernel: the whole driver set of the lmi port, with the UFS
+    # storage and the HFS+ volume that carries /private/var. The RAM job above
+    # keeps the same sources with the storage and the radio off, which is the
+    # safe way to try a driver change on the handset.
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Prepare XNU with the lmi drivers and the HFS+ volume
+        run: |
+          git init -q source
+          cd source
+          rev=7867dc140043cdc3151886d67735b3894414e7bf
+          git fetch --depth=1 https://github.com/oosexgang/hakios-xnu-kernel.git "$rev"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$rev"
+          bash xnu/apply.sh
+          git init -q ../lmi
+          driver=803f943ca4e29c5a529686bd642918a92d9438d5
+          git -C ../lmi fetch --depth=1 https://github.com/lanyueliang12/k30pro-ios-por.git "$driver"
+          git -C ../lmi checkout -q --detach FETCH_HEAD
+          test "$(git -C ../lmi rev-parse HEAD)" = "$driver"
+          git init -q ../umi
+          umi=77fa050f34ec73c9d5dd8ee1025f82c32202a79a
+          git -C ../umi fetch --depth=1 https://github.com/JopangJovan/hackios-xnu-kernel-umi.git "$umi"
+          git -C ../umi checkout -q --detach FETCH_HEAD
+          test "$(git -C ../umi rev-parse HEAD)" = "$umi"
+          git init -q ../hfs
+          hfs=31d5ec238dfab485e78a9a30b8b92d13e8914f03
+          git -C ../hfs fetch --depth=1 https://github.com/apple-oss-distributions/hfs.git "$hfs"
+          git -C ../hfs checkout -q --detach FETCH_HEAD
+          test "$(git -C ../hfs rev-parse HEAD)" = "$hfs"
+          python3 ../kernel165/touch.py . xnu-src/xnu-8796.121.2 ../lmi
+          python3 ../kernel165/display.py xnu-src/xnu-8796.121.2 ../umi
+          python3 ../kernel165/gpu.py xnu-src/xnu-8796.121.2 ../umi
+          python3 ../kernel165/lmi.py xnu-src/xnu-8796.121.2 ../lmi
+          python3 ../kernel165/hfs.py xnu-src/xnu-8796.121.2 ../lmi ../hfs
+          printf 'CONFIG_HAKIOS_HFS=y\n' >> configs/common_defconfig
+          python3 tools/hakios-config.py kernel --config configs/common_defconfig
+          grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
+          grep hakios.display.c xnu-src/xnu-8796.121.2/bsd/conf/files
+          grep hakios_hfs_iokit.c xnu-src/xnu-8796.121.2/bsd/conf/files
+          grep hakios.gpu.cpp xnu-src/xnu-8796.121.2/iokit/conf/files
+          grep hakios.backlight.cpp xnu-src/xnu-8796.121.2/iokit/conf/files
+      - name: Prepare kernel headers and tools
+        run: |
+          cd source
+          set -o pipefail
+          printf '%s\n' '#!/bin/sh' 'exec /usr/sbin/sysctl -n hw.ncpu' > xnu-deps/host/bin/nproc
+          chmod +x xnu-deps/host/bin/nproc
+          JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
+            tail -48 xnu-deps/exporthdrs.log
+            grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
+            exit 1
+          }
+      - name: Build kernel only
+        run: |
+          cd source
+          set -o pipefail
+          cp configs/common_defconfig .config
+          bash tools/make-kernel.sh -j4 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
+          mkdir "$GITHUB_WORKSPACE/out"
+          cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 "$GITHUB_WORKSPACE/out"/xnu-full
+          cd "$GITHUB_WORKSPACE/out"
+          file xnu-full
+          grep -aq XNULDRST xnu-full
+          for marker in LMI_TOUCH_LINKED LMI_TOUCH_READY redwood-touch hakios_hfs_iokit; do
+            grep -aq "$marker" xnu-full
+          done
+          shasum -a 256 xnu-full
+      - uses: actions/upload-artifact@v6
+        with:
+          name: kernel-full
+          path: out/xnu-full
+          retention-days: 1
