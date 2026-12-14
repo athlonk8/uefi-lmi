@@ -15,8 +15,10 @@ jobs:
           persist-credentials: false
       - name: Prepare XNU 8796 with no optional device drivers
         run: |
-          git init -q source
-          cd source
+          hdiutil create -size 16g -type SPARSE -fs APFSX -volname XnuRAM "$RUNNER_TEMP/XnuRAM"
+          hdiutil attach "$RUNNER_TEMP/XnuRAM.sparseimage" -nobrowse
+          git init -q /Volumes/XnuRAM/source
+          cd /Volumes/XnuRAM/source
           rev=7867dc140043cdc3151886d67735b3894414e7bf
           git fetch --depth=1 https://github.com/oosexgang/hakios-xnu-kernel.git "$rev"
           git checkout -q --detach FETCH_HEAD
@@ -29,17 +31,22 @@ jobs:
           grep MiniIOMobileFramebuffer xnu-src/xnu-8796.121.2/iokit/conf/files
       - name: Prepare kernel headers and tools
         run: |
-          cd source
+          cd /Volumes/XnuRAM/source
           set -o pipefail
-          bash xnu-deps/setup.sh 2>&1 | tail -80
+          JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
+            tail -48 xnu-deps/exporthdrs.log
+            grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
+            exit 1
+          }
       - name: Build kernel only
         run: |
-          cd source
+          cd /Volumes/XnuRAM/source
           set -o pipefail
-          bash xnu-build.sh -j4 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
-          mkdir ../out
-          cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 ../out/xnu-ram
-          cd ../out
+          cp ram.config .config
+          bash tools/make-kernel.sh -j4 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
+          mkdir "$GITHUB_WORKSPACE/out"
+          cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 "$GITHUB_WORKSPACE/out"/xnu-ram
+          cd "$GITHUB_WORKSPACE/out"
           file xnu-ram
           grep -aq XNULDRST xnu-ram
           shasum -a 256 xnu-ram
