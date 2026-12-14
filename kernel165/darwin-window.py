@@ -13,19 +13,14 @@ partition table.
 
 Usage: darwin-window.py TREE
 """
+import re
 import sys
 from pathlib import Path
 
 TREE = Path(sys.argv[1])
 PATH = TREE / 'bsd/dev/hakios.ufs.c'
 
-OLD_CONSTANTS = '''#define UFS_WRITE_FIRST    2042368ULL                  /* darwin's blocks of 4096 */
-#define UFS_DARWIN_FIRST   25374720ULL                 /* its first LBA on the unit, as the GPT has it */
-#define UFS_DARWIN_BLOCKS  5242875ULL
-'''
-
-NEW_CONSTANTS = '''#define UFS_WRITE_FIRST    2042368ULL                  /* darwin's blocks of 4096 */
-/*
+WINDOW = '''/*
  * The port's device is a window of the userdata partition: the space behind
  * the root image that partition already carries. The loader hands the kernel
  * that window as a partition named "darwin"; the same two numbers are in
@@ -33,22 +28,9 @@ NEW_CONSTANTS = '''#define UFS_WRITE_FIRST    2042368ULL                  /* dar
  */
 #define DARWIN_HOST_NAME     "userdata"
 #define DARWIN_WINDOW_OFFSET (4ULL * 1024 * 1024)      /* 16 GiB into the partition */
-#define UFS_DARWIN_BLOCKS    (8ULL * 1024 * 1024)      /* the window's size */
 '''
 
-OLD_HELPER = '''static uint32_t
-ufs_entry(const char *name)
-{
-\tfor (uint32_t i = 0; i < ufs_parts; i++) {
-\t\tif (strcmp((const char *)ufs_page->part[i].name, name) == 0) {
-\t\t\treturn i;
-\t\t}
-\t}
-\treturn BLOCK_MAX_PARTS;
-}
-'''
-
-NEW_HELPER = OLD_HELPER + '''
+HELPER = '''
 /* The window's first LBA on the unit: the partition that holds it, plus the offset. */
 static uint64_t
 ufs_darwin_first(void)
@@ -62,23 +44,9 @@ ufs_darwin_first(void)
 }
 '''
 
-OLD_CHECK = '''\t\t\t} else if (ufs_page->part[i].start_lba != UFS_DARWIN_FIRST) {
-\t\t\t\twhy = "it does not begin where it did";
-\t\t\t} else if (ufs_page->part[i].blocks != UFS_DARWIN_BLOCKS) {
-\t\t\t\twhy = "it is not the size it was";
+ANCHOR_HELPER = '''\treturn BLOCK_MAX_PARTS;
+}
 '''
-
-NEW_CHECK = '''\t\t\t} else if (ufs_page->part[i].start_lba != ufs_darwin_first()) {
-\t\t\t\twhy = "it does not begin where the window begins";
-\t\t\t} else if (ufs_page->part[i].blocks != UFS_DARWIN_BLOCKS) {
-\t\t\t\twhy = "it is not the size of the window";
-'''
-
-REPLACEMENTS = [
-    (OLD_CONSTANTS, NEW_CONSTANTS),
-    (OLD_HELPER, NEW_HELPER),
-    (OLD_CHECK, NEW_CHECK),
-]
 
 
 def main():
@@ -86,10 +54,39 @@ def main():
     if 'DARWIN_WINDOW_OFFSET' in text:
         print('the ufs driver already knows the window')
         return
-    for old, new in REPLACEMENTS:
-        if text.count(old) != 1:
-            raise SystemExit('Unexpected ufs driver: ' + old.splitlines()[0][:60])
-        text = text.replace(old, new)
+
+    # the two numbers, wherever they stand in this copy of the driver
+    text, n = re.subn(r'#define UFS_DARWIN_FIRST[^\n]*\n', '', text)
+    if n != 1:
+        raise SystemExit('Unexpected ufs driver: no UFS_DARWIN_FIRST')
+    text, n = re.subn(r'#define UFS_DARWIN_BLOCKS[^\n]*\n',
+                      '#define UFS_DARWIN_BLOCKS    (8ULL * 1024 * 1024)      /* the window\'s size */\n', text)
+    if n != 1:
+        raise SystemExit('Unexpected ufs driver: no UFS_DARWIN_BLOCKS')
+
+    # the window's numbers, next to them
+    text, n = re.subn(r'(#define UFS_WRITE_FIRST[^\n]*\n)', r'\1' + WINDOW, text)
+    if n != 1:
+        raise SystemExit('Unexpected ufs driver: no UFS_WRITE_FIRST')
+
+    # the check: the window's first LBA, worked out at run time
+    text, n = re.subn(r'ufs_page->part\[i\]\.start_lba != UFS_DARWIN_FIRST',
+                      'ufs_page->part[i].start_lba != ufs_darwin_first()', text)
+    if n != 1:
+        raise SystemExit('Unexpected ufs driver: no check of the first LBA')
+    text = text.replace('"it does not begin where it did"', '"it does not begin where the window begins"')
+    text = text.replace('"it is not the size it was"', '"it is not the size of the window"')
+
+    # the rest of the uses: the data volume's own window on the disk
+    text, n = re.subn(r'\bUFS_DARWIN_FIRST\b', 'ufs_darwin_first()', text)
+    if n == 0:
+        raise SystemExit('Unexpected ufs driver: no other use of the first LBA')
+
+    # the helper
+    if text.count(ANCHOR_HELPER) != 1:
+        raise SystemExit('Unexpected ufs driver: no ufs_entry')
+    text = text.replace(ANCHOR_HELPER, ANCHOR_HELPER + HELPER)
+
     PATH.write_text(text)
     print('told the ufs driver about the darwin window')
 
