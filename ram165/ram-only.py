@@ -8,6 +8,22 @@ old='#define LMI_CP61_RAM_CMDLINE "-v systrace=0 applog=1 cpus=8 '
 if s.count(old)!=1:
     sys.exit('Unexpected LMI arguments')
 s=s.replace(old,'#define LMI_CP61_RAM_CMDLINE "systrace=0 applog=1 cpus=8 touchscreen=1 lmi_touch=6 ')
+# The framebuffer driver's own defaults for the RAM boot. The pinned loader sets
+# fb_queue=1 and fb_beat=0: one frame may wait for the panel instead of two, and
+# the frames are pushed as soon as they are ready instead of on a beat of the
+# refresh rate. MiniIOMobileFramebuffer.cpp records 28% of the frames finishing
+# inside 16.7 ms with two waiting against 33% with one, and the beat is what
+# paces the presentation evenly (the panel's own scan cannot be read here).
+def cp61(line):
+    m=re.search(r'^#define LMI_CP61_RAM_CMDLINE "([^"]*)"$',line,re.M)
+    if not m:
+        sys.exit('No CP61 command line')
+    args=m.group(1)
+    if args.count('fb_queue=1 fb_beat=0')!=1:
+        sys.exit('Unexpected framebuffer arguments: '+args)
+    args=args.replace('fb_queue=1 fb_beat=0','fb_queue=2 fb_beat=1')
+    return line[:m.start(1)]+args+line[m.end(1):]
+s=cp61(s)
 def between(a,b,body):
     global s
     i=s.index(a)
