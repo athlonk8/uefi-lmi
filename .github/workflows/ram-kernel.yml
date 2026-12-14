@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   kernel:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
@@ -55,8 +55,14 @@ jobs:
         run: |
           cd source
           set -o pipefail
-          printf '%s\n' '#!/bin/sh' 'exec /usr/sbin/sysctl -n hw.ncpu' > xnu-deps/host/bin/nproc
-          chmod +x xnu-deps/host/bin/nproc
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y clang flex bison m4 libxml2 libxml2-dev automake autoconf libtool libz-dev libbsd-dev libtinfo6 uuid-dev libssl-dev
+          mkdir -p "$HOME/theos/toolchain"
+          curl -fLsS --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/ios.tar.xz"
+          tar -xJf "$RUNNER_TEMP/ios.tar.xz" -C "$HOME/theos/toolchain"
+          "$HOME/theos/toolchain/linux/iphone/bin/ld" -v
+          git clone -q --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos/sdks"
+          git -C "$HOME/theos/sdks" sparse-checkout set iPhoneOS16.5.sdk
           JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
             tail -48 xnu-deps/exporthdrs.log
             grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
@@ -67,7 +73,7 @@ jobs:
           cd source
           set -o pipefail
           cp ram.config .config
-          bash tools/make-kernel.sh -j4 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
+          bash tools/make-kernel.sh -j4 BUILD_DSYM=0 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
           mkdir "$GITHUB_WORKSPACE/out"
           cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 "$GITHUB_WORKSPACE/out"/xnu-ram
           cd "$GITHUB_WORKSPACE/out"
@@ -88,7 +94,7 @@ jobs:
     # storage and the HFS+ volume that carries /private/var. The RAM job above
     # keeps the same sources with the storage and the radio off, which is the
     # safe way to try a driver change on the handset.
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
@@ -134,8 +140,14 @@ jobs:
         run: |
           cd source
           set -o pipefail
-          printf '%s\n' '#!/bin/sh' 'exec /usr/sbin/sysctl -n hw.ncpu' > xnu-deps/host/bin/nproc
-          chmod +x xnu-deps/host/bin/nproc
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y clang flex bison m4 libxml2 libxml2-dev automake autoconf libtool libz-dev libbsd-dev libtinfo6 uuid-dev libssl-dev
+          mkdir -p "$HOME/theos/toolchain"
+          curl -fLsS --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/ios.tar.xz"
+          tar -xJf "$RUNNER_TEMP/ios.tar.xz" -C "$HOME/theos/toolchain"
+          "$HOME/theos/toolchain/linux/iphone/bin/ld" -v
+          git clone -q --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos/sdks"
+          git -C "$HOME/theos/sdks" sparse-checkout set iPhoneOS16.5.sdk
           JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
             tail -48 xnu-deps/exporthdrs.log
             grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
@@ -146,7 +158,7 @@ jobs:
           cd source
           set -o pipefail
           cp configs/common_defconfig .config
-          bash tools/make-kernel.sh -j4 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
+          bash tools/make-kernel.sh -j4 BUILD_DSYM=0 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
           mkdir "$GITHUB_WORKSPACE/out"
           cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 "$GITHUB_WORKSPACE/out"/xnu-full
           cd "$GITHUB_WORKSPACE/out"
