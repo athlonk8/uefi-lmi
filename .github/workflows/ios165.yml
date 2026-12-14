@@ -1,0 +1,34 @@
+name: LMI 20F66 RAM components
+on:
+  push:
+    branches: [ios165-ram]
+    paths: ['ram165/**', '.github/workflows/ios165.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [loader, system]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y 7zip lld liblz4-dev
+          python3 -m pip install --target "$RUNNER_TEMP/libs" lzfse==0.4.2
+          echo "PYTHONPATH=$RUNNER_TEMP/libs" >> "$GITHUB_ENV"
+          df -h .
+      - run: bash ram165/build.sh ${{ matrix.component }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-${{ matrix.component }}
+          path: sealed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
