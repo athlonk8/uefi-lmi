@@ -87,16 +87,21 @@ def add_after(path, anchor, addition, what):
 
 
 def main():
+    # The sources and the headers they include: the OSS tree keeps the headers
+    # beside the sources, so the whole of core/ and hfs_encodings/ goes in.
+    # The IOKit glue of the OSS tree is for a kext and is not used: the port's
+    # own is.
+    for sub, skip in (('core', ('hfs_iokit.cpp', 'hfs_iokit.h')), ('hfs_encodings', ())):
+        for src in sorted((OSS / sub).iterdir()):
+            if not src.is_file() or src.name in skip or src.suffix not in ('.c', '.h'):
+                continue
+            install(f'bsd/hakios_hfs/{sub}/{src.name}', src.read_bytes())
     for name in CORE:
-        src = OSS / 'core' / name
-        if not src.is_file():
-            raise SystemExit(f'the HFS+ source {src} is missing')
-        install(f'bsd/hakios_hfs/core/{name}', src.read_bytes())
+        if not (TREE / f'bsd/hakios_hfs/core/{name}').is_file():
+            raise SystemExit(f'the HFS+ source {name} is missing')
     for name in ENCODINGS:
-        src = OSS / 'hfs_encodings' / name
-        if not src.is_file():
-            raise SystemExit(f'the HFS+ source {src} is missing')
-        install(f'bsd/hakios_hfs/hfs_encodings/{name}', src.read_bytes())
+        if not (TREE / f'bsd/hakios_hfs/hfs_encodings/{name}').is_file():
+            raise SystemExit(f'the HFS+ source {name} is missing')
     for rel, sha in GLUE.items():
         install(rel, (REF / Path(rel).name).read_bytes(), sha)
     install('bsd/hakios_hfs/TargetConditionals.h', TARGET_CONDITIONALS.read_bytes())
