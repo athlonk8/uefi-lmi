@@ -37,6 +37,9 @@ s=checked(q,'e61325b1004031143cceabd05495e3ffe9d2557c6b81a629847a1f87e2b73423')
 s=replace(s,'#include <kern/clock.h>', '''#include <kern/clock.h>
 #include <kern/thread.h>
 #include <machine/machine_routines.h>
+extern vm_offset_t ml_io_map(vm_offset_t, vm_size_t);
+extern vm_offset_t ml_io_map_unmappable(vm_offset_t, vm_size_t, uint32_t);
+extern kern_return_t thread_terminate(thread_t);
 extern void lmi_touch_thread(void *, int);''')
 i=s.index('\tif (major < 0 || devfs_make_node')
 j=s.index('\thakios_cpufreq_init();',i)
