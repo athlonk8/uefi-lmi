@@ -81,10 +81,14 @@ def main():
 
     master = TREE / 'config/MASTER.hakios'
     text = master.read_text()
-    anchor = 'apfs ]'
-    if text.count(anchor) != 1:
+    lines = text.splitlines(True)
+    at = [i for i, l in enumerate(lines) if 'FILESYS_BASE' in l and ']' in l]
+    if len(at) != 1:
         raise SystemExit('Unexpected FILESYS_BASE')
-    master.write_text(text.replace(anchor, 'apfs hakios_hfs ]'))
+    line = lines[at[0]]
+    if 'hakios_hfs' not in line:
+        lines[at[0]] = line.replace(']', ' hakios_hfs ]', 1)
+    master.write_text(''.join(lines))
     print('added hakios_hfs to FILESYS_BASE')
 
     board = TREE / 'config/MASTER.arm64.bcm2837'
