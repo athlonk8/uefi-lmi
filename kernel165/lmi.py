@@ -30,6 +30,7 @@ FILES = {
     'bsd/dev/lmi_firmware.c': 'a53508afcdb6ae83e5ddad0b6e5af46f12dc9a54e28696037064f931d103045e',
     'bsd/dev/hakios_hfs_iokit.c': '49d96b2838e08fb3e396fea0de76ca29872caddfa9f75965a3e1df4015ff3cb8',
     'bsd/sys/hakios_hfs_compat.h': 'b69ca9aa623b3390aac84a721bd07cb642d390013ab7b22654c982b8185f1f3c',
+    # the port names them differently; the tree wants them here
     'iokit/Kernel/hakios.backlight.cpp': '32f78ee720a2199e75c4912fe9a5fe2b5addcc9892db33bee44b166582df9d7e',
 }
 
@@ -41,7 +42,10 @@ EXTRA_DIRS = {
 
 
 def install(rel, sha):
-    data = (SRC / rel).read_bytes()
+    # The port keeps each of these files directly under patches/kernel; the
+    # path here is where it belongs in the tree.
+    src = SRC / Path(rel).name
+    data = src.read_bytes()
     if hashlib.sha256(data).hexdigest() != sha:
         raise SystemExit(f'{rel} is not the pinned file')
     dst = TREE / rel
