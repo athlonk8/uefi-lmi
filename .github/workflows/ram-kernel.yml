@@ -31,6 +31,8 @@ jobs:
         run: |
           cd source
           set -o pipefail
+          printf '%s\n' '#!/bin/sh' 'exec /usr/sbin/sysctl -n hw.ncpu' > xnu-deps/host/bin/nproc
+          chmod +x xnu-deps/host/bin/nproc
           JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
             tail -48 xnu-deps/exporthdrs.log
             grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
