@@ -15,10 +15,8 @@ jobs:
           persist-credentials: false
       - name: Prepare XNU 8796 with no optional device drivers
         run: |
-          hdiutil create -size 16g -type SPARSE -fs APFSX -volname XnuRAM "$RUNNER_TEMP/XnuRAM"
-          hdiutil attach "$RUNNER_TEMP/XnuRAM.sparseimage" -nobrowse
-          git init -q /Volumes/XnuRAM/source
-          cd /Volumes/XnuRAM/source
+          git init -q source
+          cd source
           rev=7867dc140043cdc3151886d67735b3894414e7bf
           git fetch --depth=1 https://github.com/oosexgang/hakios-xnu-kernel.git "$rev"
           git checkout -q --detach FETCH_HEAD
@@ -31,7 +29,7 @@ jobs:
           grep MiniIOMobileFramebuffer xnu-src/xnu-8796.121.2/iokit/conf/files
       - name: Prepare kernel headers and tools
         run: |
-          cd /Volumes/XnuRAM/source
+          cd source
           set -o pipefail
           JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
             tail -48 xnu-deps/exporthdrs.log
@@ -40,7 +38,7 @@ jobs:
           }
       - name: Build kernel only
         run: |
-          cd /Volumes/XnuRAM/source
+          cd source
           set -o pipefail
           cp ram.config .config
           bash tools/make-kernel.sh -j4 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
