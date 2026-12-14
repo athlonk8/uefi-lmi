@@ -1,4 +1,8 @@
 # Sourced after building the ARM64 loader in the same ephemeral workspace.
+# FIRMWARE_BOOT_NAME: the boot image's name. FIRMWARE_LOADER_KIND: which
+# loader is in it (ram or modeb), checked before it is put in.
+: "${FIRMWARE_BOOT_NAME:=boot-lmi-165-ram.img}"
+: "${FIRMWARE_LOADER_KIND:=ram}"
 cd "$RUNNER_TEMP/ios165"
 get hakios oosexgang/hakios-uefi 687fa6c6a5a70f43184de92980e0a76eea5f2c4b
 get mu Project-Silicium/Mu-Silicium e51cd877e31c8fbb322032dc4cb6715e83d25ad3
@@ -13,12 +17,11 @@ cp "$repo/DeviceTree/lmi.dtb" Resources/DTBs/
 unzip -q "$repo/Binaries-lmi.zip" -d Binaries/lmi
 bm=Silicon/Silicium/SiliciumPkg/Library/BootManagerLib
 cp "$repo/ram165/XnuLoader.c" "$bm/"
+python3 "$repo/ram165/check-loader.py" ../umi/out/xiaomi-mi-10/loader.efi "$FIRMWARE_LOADER_KIND"
 python3 - > "$bm/RamLoader.h" <<'PY'
 from pathlib import Path
 b=Path('../umi/out/xiaomi-mi-10/loader.efi').read_bytes()
-assert b.startswith(b'MZ') and b'RAM only, cp61' in b and b'ufs_write=1' not in b
-assert b'systrace=0 applog=1 cpus=8 touchscreen=1 lmi_touch=6 ' in b
-assert b'-v systrace=0 applog=1 cpus=8' not in b
+assert b.startswith(b'MZ')
 print('STATIC UINT8 RamLoader[] = {')
 for i in range(0,len(b),16):
     print(','.join(str(x) for x in b[i:i+16])+',')
@@ -42,6 +45,6 @@ llvm-objcopy -O binary shim.o shim.bin
 cat shim.bin "$fd" | gzip -n -6 > kernel.gz
 cat "$repo/DeviceTree/lmi.dtb" >> kernel.gz
 touch empty
-python Resources/Scripts/mkbootimg.py --kernel kernel.gz --ramdisk empty --base 0 --kernel_offset 0x8000 --tags_offset 0x100 --pagesize 4096 --header_version 1 --ramdisk_offset 0x1000000 -o boot-lmi-165-ram.img
+python Resources/Scripts/mkbootimg.py --kernel kernel.gz --ramdisk empty --base 0 --kernel_offset 0x8000 --tags_offset 0x100 --pagesize 4096 --header_version 1 --ramdisk_offset 0x1000000 -o "$FIRMWARE_BOOT_NAME"
 cp ../umi/out/xiaomi-mi-10/loader.efi .
-files=(boot-lmi-165-ram.img loader.efi)
+files=("$FIRMWARE_BOOT_NAME" loader.efi)

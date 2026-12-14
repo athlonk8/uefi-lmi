@@ -11,11 +11,18 @@ get() {
 }
 get userland oosexgang/hackios-xnu-userland 906425b75e02b4f99eb5d7bb1ef7c9583472d772
 mkdir -p "$repo/sealed"
-if [[ "$1" == loader || "$1" == firmware ]]; then
+if [[ "$1" == loader || "$1" == firmware || "$1" == firmware64 ]]; then
     get umi JopangJovan/hackios-xnu-kernel-umi 77fa050f34ec73c9d5dd8ee1025f82c32202a79a
     get port xianshichi/k30pro-hakios-build 4e7e93b267e75a88afb4d63699b6dfc553f9a1d8
     git -C umi apply --whitespace=nowarn ../port/patches/02-loader-lmi-full.patch
-    python3 "$repo/ram165/ram-only.py" umi/devices/xiaomi-mi-10/loader/loader.c
+    if [[ "$1" == firmware64 ]]; then
+        # The port's own loader: it boots iOS from the flash (CP64) and writes
+        # into the darwin window, so it is not the RAM one and keeps its write
+        # path.
+        python3 "$repo/ram165/darwin-window.py" umi/devices/xiaomi-mi-10/loader/loader.c
+    else
+        python3 "$repo/ram165/ram-only.py" umi/devices/xiaomi-mi-10/loader/loader.c
+    fi
 python3 "$repo/ram165/read-head.py" umi/devices/xiaomi-mi-10/loader/loader.c
     python3 userland/ios165/fetch-from-ipsw.py Firmware/all_flash/DeviceTree.d22ap.im4p dt.im4p
     cd umi
@@ -25,6 +32,10 @@ python3 "$repo/ram165/read-head.py" umi/devices/xiaomi-mi-10/loader/loader.c
     file loader.efi | grep -i 'EFI application'
     files=(loader.efi)
     if [[ "$1" == firmware ]]; then source "$repo/ram165/firmware.sh"; fi
+    if [[ "$1" == firmware64 ]]; then
+        export FIRMWARE_BOOT_NAME=boot-lmi-165-64.img FIRMWARE_LOADER_KIND=modeb
+        source "$repo/ram165/firmware.sh"
+    fi
 elif [[ "$1" == system ]]; then
     get tree oosexgang/hakios-xnu-kernel 8e61187098f2c26c5daee8f9f72b6416aa64b9ab
     get port Fsasdddd/lmi-uefi-touch-gpu cc95b64b59e3e5eed36350bd4afc4841d85e159f

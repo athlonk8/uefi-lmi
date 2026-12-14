@@ -128,6 +128,7 @@ jobs:
           python3 ../kernel165/display.py xnu-src/xnu-8796.121.2 ../umi
           python3 ../kernel165/gpu.py xnu-src/xnu-8796.121.2 ../umi
           python3 ../kernel165/lmi.py xnu-src/xnu-8796.121.2 ../lmi
+          python3 ../kernel165/darwin-window.py xnu-src/xnu-8796.121.2
           python3 ../kernel165/hfs.py xnu-src/xnu-8796.121.2 ../lmi ../hfs
           python3 tools/hakios-config.py kernel --config configs/common_defconfig
           grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
