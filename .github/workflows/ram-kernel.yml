@@ -28,11 +28,18 @@ jobs:
           git -C ../lmi checkout -q --detach FETCH_HEAD
           test "$(git -C ../lmi rev-parse HEAD)" = "$driver"
           python3 ../kernel165/touch.py . xnu-src/xnu-8796.121.2 ../lmi
+          git init -q ../umi
+          umi=77fa050f34ec73c9d5dd8ee1025f82c32202a79a
+          git -C ../umi fetch --depth=1 https://github.com/JopangJovan/hackios-xnu-kernel-umi.git "$umi"
+          git -C ../umi checkout -q --detach FETCH_HEAD
+          test "$(git -C ../umi rev-parse HEAD)" = "$umi"
+          python3 ../kernel165/display.py xnu-src/xnu-8796.121.2 ../umi
           sed -nE 's/^CONFIG_HAKIOS_([A-Z0-9_]+)=y/# CONFIG_HAKIOS_\1 is not set/p' configs/common_defconfig > ram.config
           test "$(wc -l <ram.config)" -eq 25
           python3 tools/hakios-config.py kernel --config "$PWD/ram.config"
           grep -F 'HAKIOS_DRIVERS = [  ]' xnu-src/xnu-8796.121.2/config/MASTER.hakios
           grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
+          grep hakios.display.c xnu-src/xnu-8796.121.2/bsd/conf/files
           grep MiniIOMobileFramebuffer xnu-src/xnu-8796.121.2/iokit/conf/files
       - name: Prepare kernel headers and tools
         run: |
