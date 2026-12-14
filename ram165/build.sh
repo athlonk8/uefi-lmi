@@ -16,6 +16,7 @@ if [[ "$1" == loader || "$1" == firmware ]]; then
     get port xianshichi/k30pro-hakios-build 4e7e93b267e75a88afb4d63699b6dfc553f9a1d8
     git -C umi apply --whitespace=nowarn ../port/patches/02-loader-lmi-full.patch
     python3 "$repo/ram165/ram-only.py" umi/devices/xiaomi-mi-10/loader/loader.c
+python3 "$repo/ram165/read-head.py" umi/devices/xiaomi-mi-10/loader/loader.c
     python3 userland/ios165/fetch-from-ipsw.py Firmware/all_flash/DeviceTree.d22ap.im4p dt.im4p
     cd umi
     bash xnuloader/mkidentity.sh ../dt.im4p

@@ -33,7 +33,7 @@ between('    /* This exact board-only diagnostic','int busy = running_live', '''
           str_eq(cmd,"upload") || str_eq(cmd,"oem log") || str_eq(cmd,"oem screenshot") ||
           str_eq(cmd,"oem memmap") || str_eq(cmd,"reboot") || str_eq(cmd,"oem reboot") ||
           str_eq(cmd,"oem stop") || str_eq(cmd,"oem ramdisk") || str_eq(cmd,"oem ramdisk none") ||
-          str_eq(cmd,"oem run 61"))) {
+          str_eq(cmd,"oem run 61") || starts_with(cmd,"oem readhead"))) {
         fb_reply("FAIL","RAM only, cp61"); return;
     }
     ''')
