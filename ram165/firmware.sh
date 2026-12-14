@@ -3,7 +3,7 @@ cd "$RUNNER_TEMP/ios165"
 get hakios oosexgang/hakios-uefi 687fa6c6a5a70f43184de92980e0a76eea5f2c4b
 get mu Project-Silicium/Mu-Silicium e51cd877e31c8fbb322032dc4cb6715e83d25ad3
 cd mu
-git submodule update --init --depth=1 Mu_Basecore Common/Mu Common/Mu_OEM_Sample Silicium-ACPI
+git submodule update --init --recursive --depth=1 Mu_Basecore Common/Mu Common/Mu_OEM_Sample Silicium-ACPI
 git apply --whitespace=nowarn ../hakios/hakios.patch
 cp -a ../hakios/files/. .
 python3 ../hakios/branding/banner.py Silicon/Silicium/SiliciumPkg/Include/Resources
