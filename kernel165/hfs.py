@@ -39,6 +39,11 @@ GLUE = {
     'bsd/hakios_hfs/hakios_hfs_compat.h': 'b69ca9aa623b3390aac84a721bd07cb642d390013ab7b22654c982b8185f1f3c',
 }
 
+# The SDK's TargetConditionals.h: the pinned compatibility header includes it
+# and the kernel tree has no SDK. This one is built next to it and found
+# through the -I of the HFS+ sources.
+TARGET_CONDITIONALS = Path(__file__).with_name('TargetConditionals.h')
+
 MAKEFILE = """# Built-in Apple OSS HFS+
 HAKIOS_HFS_ROOT = $(SRCROOT)/bsd/hakios_hfs
 HAKIOS_HFS_OBJS = BTree.o BTreeAllocate.o BTreeMiscOps.o BTreeNodeOps.o BTreeNodeReserve.o BTreeScanner.o BTreeTreeOps.o BTreeWrapper.o CatalogUtilities.o FileExtentMapping.o FileIDsServices.o MacOSStubs.o UnicodeWrappers.o VolumeAllocation.o hfs_attrlist.o hfs_btreeio.o hfs_catalog.o hfs_chash.o hfs_cnode.o hfs_cprotect.o hfs_endian.o hfs_extents.o hfs_fsinfo.o hfs_hotfiles.o hfs_journal.o hfs_link.o hfs_lookup.o hfs_notification.o hfs_quota.o hfs_readwrite.o hfs_resize.o hfs_search.o hfs_vfsops.o hfs_vfsutils.o hfs_vnops.o hfs_xattr.o rangelist.o hfs_encodinghint.o hfs_encodings.o hakios_hfs_iokit.o
@@ -94,6 +99,7 @@ def main():
         install(f'bsd/hakios_hfs/hfs_encodings/{name}', src.read_bytes())
     for rel, sha in GLUE.items():
         install(rel, (REF / Path(rel).name).read_bytes(), sha)
+    install('bsd/hakios_hfs/TargetConditionals.h', TARGET_CONDITIONALS.read_bytes())
 
     # The build wiring.
     files = TREE / 'bsd/conf/files'
