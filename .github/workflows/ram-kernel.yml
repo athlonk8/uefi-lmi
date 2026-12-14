@@ -129,13 +129,13 @@ jobs:
           python3 ../kernel165/gpu.py xnu-src/xnu-8796.121.2 ../umi
           python3 ../kernel165/lmi.py xnu-src/xnu-8796.121.2 ../lmi
           python3 ../kernel165/hfs.py xnu-src/xnu-8796.121.2 ../lmi ../hfs
-          printf 'CONFIG_HAKIOS_HFS=y\n' >> configs/common_defconfig
           python3 tools/hakios-config.py kernel --config configs/common_defconfig
           grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
           grep hakios.display.c xnu-src/xnu-8796.121.2/bsd/conf/files
           grep hakios_hfs_iokit.c xnu-src/xnu-8796.121.2/bsd/conf/files
-          grep hakios.gpu.cpp xnu-src/xnu-8796.121.2/iokit/conf/files
-          grep hakios.backlight.cpp xnu-src/xnu-8796.121.2/iokit/conf/files
+          grep 'hakios_hfs' xnu-src/xnu-8796.121.2/config/MASTER.arm64.bcm2837
+          grep 'HAKIOS_HFS' xnu-src/xnu-8796.121.2/config/MASTER
+          grep 'hakios_hfs_register' xnu-src/xnu-8796.121.2/bsd/kern/bsd_init.c
       - name: Prepare kernel headers and tools
         run: |
           cd source

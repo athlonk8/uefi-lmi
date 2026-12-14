@@ -5,29 +5,38 @@ darwin partition and puts /private/var on an HFS+ volume over the same disk.
 This script installs the Apple OSS HFS+ sources (hfs-627.100.6), the port's
 IOKit glue, and the build wiring for them.
 
+The wiring follows the port's own: the HFS+ sources are built as "optional
+hakios_hfs", so the attribute has to be on for the configuration. XNU's config
+system reads the "Standard Apple OS Configurations" block of the MASTER files
+even though it is written as comments, so the attribute goes into FILESYS_BASE
+of the board's file, and the option itself into config/MASTER.
+
 Usage: hfs.py TREE PORT OSS
 """
 from pathlib import Path
 import hashlib
+import re
 import sys
 
 TREE, PORT, OSS = map(Path, sys.argv[1:])
 REF = PORT / 'patches/kernel'
 
 CORE = """BTree.c BTreeAllocate.c BTreeMiscOps.c BTreeNodeOps.c BTreeNodeReserve.c
-BTreeScanner.c BTreeTreeOps.c BTreeWrapper.c CatalogUtilities.c FileExtentMapping.c
-FileIDsServices.c MacOSStubs.c UnicodeWrappers.c VolumeAllocation.c hfs_attrlist.c
-hfs_btreeio.c hfs_catalog.c hfs_chash.c hfs_cnode.c hfs_cprotect.c hfs_endian.c
-hfs_extents.c hfs_fsinfo.c hfs_hotfiles.c hfs_journal.c hfs_link.c hfs_lookup.c
-hfs_notification.c hfs_quota.c hfs_readwrite.c hfs_resize.c hfs_search.c
-hfs_vfsops.c hfs_vfsutils.c hfs_vnops.c hfs_xattr.c rangelist.c""".split()
+    BTreeScanner.c BTreeTreeOps.c BTreeWrapper.c CatalogUtilities.c FileExtentMapping.c
+    FileIDsServices.c MacOSStubs.c UnicodeWrappers.c VolumeAllocation.c hfs_attrlist.c
+    hfs_btreeio.c hfs_catalog.c hfs_chash.c hfs_cnode.c hfs_cprotect.c hfs_endian.c
+    hfs_extents.c hfs_fsinfo.c hfs_hotfiles.c hfs_journal.c hfs_link.c hfs_lookup.c
+    hfs_notification.c hfs_quota.c hfs_readwrite.c hfs_resize.c hfs_search.c
+    hfs_vfsops.c hfs_vfsutils.c hfs_vnops.c hfs_xattr.c rangelist.c""".split()
 
 ENCODINGS = ['hfs_encodinghint.c', 'hfs_encodings.c']
 
-# The port's own glue and the header the sources are compiled against.
+# The port's own glue and the header the sources are compiled against. Both
+# live under bsd/hakios_hfs: the sources include "core/hfs.h", and the build
+# compiles them with -I bsd/hakios_hfs and -include bsd/hakios_hfs/hakios_hfs_compat.h.
 GLUE = {
-    'bsd/dev/hakios_hfs_iokit.c': '49d96b2838e08fb3e396fea0de76ca29872caddfa9f75965a3e1df4015ff3cb8',
-    'bsd/sys/hakios_hfs_compat.h': 'b69ca9aa623b3390aac84a721bd07cb642d390013ab7b22654c982b8185f1f3c',
+    'bsd/hakios_hfs/hakios_hfs_iokit.c': '49d96b2838e08fb3e396fea0de76ca29872caddfa9f75965a3e1df4015ff3cb8',
+    'bsd/hakios_hfs/hakios_hfs_compat.h': 'b69ca9aa623b3390aac84a721bd07cb642d390013ab7b22654c982b8185f1f3c',
 }
 
 MAKEFILE = """# Built-in Apple OSS HFS+
@@ -38,6 +47,19 @@ hfs_encodings.o_CFLAGS_ADD += -Dhfs_allocated=hfs_encodings_allocated
 hfs_encodinghint.o_CFLAGS_ADD += -Dhfs_allocated=hfs_encodings_allocated
 """
 
+# The filesystem is registered with the vfs after the others: the port does it
+# in bsd_init, right after vfsinit().
+BSD_INIT = """	vfsinit();
+
+#if HAKIOS_HFS
+	/* The built-in Apple OSS HFS+: the volume that carries /private/var. */
+	extern void hakios_hfs_register(void);
+	hakios_hfs_register();
+#endif
+"""
+
+BSD_INIT_ANCHOR = "\tvfsinit();\n"
+
 
 def install(rel, data, sha=None):
     if sha and hashlib.sha256(data).hexdigest() != sha:
@@ -46,6 +68,17 @@ def install(rel, data, sha=None):
     dst.parent.mkdir(parents=True, exist_ok=True)
     dst.write_bytes(data)
     print(f'installed {rel} ({len(data)} bytes)')
+
+
+def add_after(path, anchor, addition, what):
+    """`addition` after the one line of `path` that holds `anchor`."""
+    lines = path.read_text().splitlines(True)
+    at = [i for i, l in enumerate(lines) if anchor in l]
+    if len(at) != 1:
+        raise SystemExit(f'Unexpected {what} in {path}')
+    lines.insert(at[0] + 1, addition)
+    path.write_text(''.join(lines))
+    print(f'added {what} to {path}')
 
 
 def main():
@@ -79,24 +112,38 @@ def main():
     mk.write_text(text.replace(anchor, anchor + '\n' + MAKEFILE))
     print('wired the HFS+ objects into bsd/conf/Makefile.template')
 
-    master = TREE / 'config/MASTER.hakios'
+    # The option, in the machine-independent file with the other filesystems.
+    master = TREE / 'config/MASTER'
     text = master.read_text()
-    lines = text.splitlines(True)
-    at = [i for i, l in enumerate(lines) if 'FILESYS_BASE' in l and ']' in l]
+    if 'HAKIOS_HFS' not in text:
+        add_after(master, 'options\t\tMOCKFS', 'options\t\tHAKIOS_HFS\t# Built-in Apple OSS HFS+\t# <hakios_hfs>\n',
+                  'the HAKIOS_HFS option')
+    else:
+        print('config/MASTER already has the HAKIOS_HFS option')
+
+    # The attribute, in the board's file: the configuration takes it from
+    # FILESYS_BASE, so the option above is selected and the "optional
+    # hakios_hfs" files are built.
+    board = TREE / 'config/MASTER.arm64.bcm2837'
+    lines = board.read_text().splitlines(True)
+    # The definition of FILESYS_BASE, not the lines that use it.
+    at = [i for i, l in enumerate(lines) if re.search(r'^\s*#\s*FILESYS_BASE\s*=\s*\[', l)]
     if len(at) != 1:
         raise SystemExit('Unexpected FILESYS_BASE')
     line = lines[at[0]]
     if 'hakios_hfs' not in line:
         lines[at[0]] = line.replace(']', ' hakios_hfs ]', 1)
-    master.write_text(''.join(lines))
+        board.write_text(''.join(lines))
     print('added hakios_hfs to FILESYS_BASE')
 
-    board = TREE / 'config/MASTER.arm64.bcm2837'
-    text = board.read_text()
-    option = 'options\t\tHAKIOS_HFS\t# Built-in Apple OSS HFS+\t# <hakios_hfs>\n'
-    if 'HAKIOS_HFS' not in text:
-        board.write_text(text + option)
-    print('added the HAKIOS_HFS option to config/MASTER.arm64.bcm2837')
+    # The registration with the vfs.
+    bsd_init = TREE / 'bsd/kern/bsd_init.c'
+    text = bsd_init.read_text()
+    if 'hakios_hfs_register' not in text:
+        if text.count(BSD_INIT_ANCHOR) != 1:
+            raise SystemExit('Unexpected bsd_init')
+        bsd_init.write_text(text.replace(BSD_INIT_ANCHOR, BSD_INIT))
+    print('wired the HFS+ registration into bsd/kern/bsd_init.c')
 
 
 if __name__ == '__main__':
