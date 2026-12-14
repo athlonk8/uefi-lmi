@@ -1,4 +1,4 @@
-name: LMI RAM software framebuffer XNU
+name: LMI RAM XNU with FT3518
 on:
   push:
     branches: [ios165-ram]
@@ -22,10 +22,17 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$rev"
           bash xnu/apply.sh
+          git init -q ../lmi
+          driver=803f943ca4e29c5a529686bd642918a92d9438d5
+          git -C ../lmi fetch --depth=1 https://github.com/lanyueliang12/k30pro-ios-por.git "$driver"
+          git -C ../lmi checkout -q --detach FETCH_HEAD
+          test "$(git -C ../lmi rev-parse HEAD)" = "$driver"
+          python3 ../kernel165/touch.py . xnu-src/xnu-8796.121.2 ../lmi
           sed -nE 's/^CONFIG_HAKIOS_([A-Z0-9_]+)=y/# CONFIG_HAKIOS_\1 is not set/p' configs/common_defconfig > ram.config
           test "$(wc -l <ram.config)" -eq 25
           python3 tools/hakios-config.py kernel --config "$PWD/ram.config"
           grep -F 'HAKIOS_DRIVERS = [  ]' xnu-src/xnu-8796.121.2/config/MASTER.hakios
+          grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
           grep MiniIOMobileFramebuffer xnu-src/xnu-8796.121.2/iokit/conf/files
       - name: Prepare kernel headers and tools
         run: |
@@ -49,6 +56,9 @@ jobs:
           cd "$GITHUB_WORKSPACE/out"
           file xnu-ram
           grep -aq XNULDRST xnu-ram
+          for marker in LMI_TOUCH_LINKED LMI_TOUCH_READY LMI_TOUCH_FIRST_READ redwood-touch; do
+            grep -aq "$marker" xnu-ram
+          done
           shasum -a 256 xnu-ram
       - uses: actions/upload-artifact@v6
         with:
