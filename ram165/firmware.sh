@@ -17,6 +17,8 @@ python3 - > "$bm/RamLoader.h" <<'PY'
 from pathlib import Path
 b=Path('../umi/out/xiaomi-mi-10/loader.efi').read_bytes()
 assert b.startswith(b'MZ') and b'RAM only, cp61' in b and b'ufs_write=1' not in b
+assert b'systrace=0 applog=1 cpus=8 touchscreen=1 lmi_touch=6 ' in b
+assert b'-v systrace=0 applog=1 cpus=8' not in b
 print('STATIC UINT8 RamLoader[] = {')
 for i in range(0,len(b),16):
     print(','.join(str(x) for x in b[i:i+16])+',')

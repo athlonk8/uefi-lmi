@@ -3,6 +3,11 @@ from pathlib import Path
 import re,sys
 f=Path(sys.argv[1])
 s=f.read_text()
+# Keep loader output over USB while leaving the iOS framebuffer to SpringBoard.
+old='#define LMI_CP61_RAM_CMDLINE "-v systrace=0 applog=1 cpus=8 '
+if s.count(old)!=1:
+    sys.exit('Unexpected LMI arguments')
+s=s.replace(old,'#define LMI_CP61_RAM_CMDLINE "systrace=0 applog=1 cpus=8 touchscreen=1 lmi_touch=6 ')
 def between(a,b,body):
     global s
     i=s.index(a)
@@ -18,6 +23,7 @@ between('    /* This exact board-only diagnostic','int busy = running_live', '''
     ''')
 between('    if (!have_checkpoint || !(checkpoint==999', '    pi.forced_base=0;', '''    if (!have_checkpoint || checkpoint != 61) return 0;
     pi.cmdline = LMI_CP61_RAM_CMDLINE;
+    screen_quiet = 1;
 ''')
 between('} else if (starts_with(cmd, "oem write-darwin")) {','} else if (starts_with(cmd, "oem ramdisk")) {','')
 between('block_write_requested |= starts_with(c, "ufs_write=1")', 'hc_requested |=', 'block_write_requested = 0;\n        ')
