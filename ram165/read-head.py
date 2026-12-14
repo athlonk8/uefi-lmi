@@ -39,8 +39,12 @@ lmi_readhead(char *name)
 \t\t}
 \t\tmemset(&bp, 0, sizeof(bp));
 \t\tufs_name(info, bp.name, sizeof(bp.name));
-\t\tif (strncmp(bp.name, name, strlen(name)) != 0) {
-\t\t\tcontinue;
+\t\t{
+\t\t\t/* the loader has no libc: the name matches when it is a prefix */
+\t\t\tuint32_t k = 0;
+
+\t\t\twhile (name[k] && bp.name[k] == name[k]) k++;
+\t\t\tif (name[k]) continue;
 \t\t}
 \t\t{
 \t\t\tuint32_t mid = bio->media->media_id;
