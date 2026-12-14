@@ -106,6 +106,7 @@ def main():
     for rel, sha in GLUE.items():
         install(rel, (REF / Path(rel).name).read_bytes(), sha)
     install('bsd/hakios_hfs/TargetConditionals.h', TARGET_CONDITIONALS.read_bytes())
+    install('bsd/hakios_hfs/AppleKeyStore/AppleKeyStoreFSServices.h', (HERE / 'AppleKeyStoreFSServices.h').read_bytes())
     install('bsd/hakios_hfs/hakios_hfs_extra.h', (HERE / 'hakios_hfs_extra.h').read_bytes())
     install('bsd/hakios_hfs/hakios_hfs_extra.c', (HERE / 'hakios_hfs_extra.c').read_bytes())
 
