@@ -20,6 +20,7 @@ between('    if (!have_checkpoint || !(checkpoint==999', '    pi.forced_base=0;'
     pi.cmdline = LMI_CP61_RAM_CMDLINE;
 ''')
 between('} else if (starts_with(cmd, "oem write-darwin")) {','} else if (starts_with(cmd, "oem ramdisk")) {','')
+between('block_write_requested |= starts_with(c, "ufs_write=1")', 'hc_requested |=', 'block_write_requested = 0;\n        ')
 s,n=re.subn(r'bio->write_blocks\([^;\n]*?\)(?=\)*[; {])',r'((efi_status)(1ULL<<63 | 8))',s)
 s,m=re.subn(r'bio->flush_blocks\(bio\);',r'(void)0;',s)
 if (n,m)!=(3,3) or re.search(r'->(write_blocks|flush_blocks|erase_blocks|write_disk)\s*\(',s):

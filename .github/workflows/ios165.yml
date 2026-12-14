@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [system]
+        component: [firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -20,7 +20,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get -qq update
-          sudo apt-get -qq install -y 7zip lld liblz4-dev
+          sudo apt-get -qq install -y 7zip lld liblz4-dev clang llvm nasm uuid-dev python3-venv acpica-tools device-tree-compiler unzip
           python3 -m pip install --target "$RUNNER_TEMP/libs" lzfse==0.4.2
           echo "PYTHONPATH=$RUNNER_TEMP/libs" >> "$GITHUB_ENV"
           df -h .

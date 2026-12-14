@@ -11,7 +11,7 @@ get() {
 }
 get userland oosexgang/hackios-xnu-userland 906425b75e02b4f99eb5d7bb1ef7c9583472d772
 mkdir -p "$repo/sealed"
-if [[ "$1" == loader ]]; then
+if [[ "$1" == loader || "$1" == firmware ]]; then
     get umi JopangJovan/hackios-xnu-kernel-umi 77fa050f34ec73c9d5dd8ee1025f82c32202a79a
     get port xianshichi/k30pro-hakios-build 4e7e93b267e75a88afb4d63699b6dfc553f9a1d8
     git -C umi apply --whitespace=nowarn ../port/patches/02-loader-lmi-full.patch
@@ -23,6 +23,7 @@ if [[ "$1" == loader ]]; then
     cd out/xiaomi-mi-10
     file loader.efi | grep -i 'EFI application'
     files=(loader.efi)
+    if [[ "$1" == firmware ]]; then source "$repo/ram165/firmware.sh"; fi
 elif [[ "$1" == system ]]; then
     get tree oosexgang/hakios-xnu-kernel 8e61187098f2c26c5daee8f9f72b6416aa64b9ab
     get port Fsasdddd/lmi-uefi-touch-gpu cc95b64b59e3e5eed36350bd4afc4841d85e159f
