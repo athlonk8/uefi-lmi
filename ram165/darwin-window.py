@@ -224,6 +224,65 @@ NEW_FIND = '''\t\t\t\tif (darwin_is_host(&bp)) {
 \t\t\t\t}
 '''
 
+# A write of one piece of the image, at a block of the window: the image is
+# larger than the memory the loader can keep, so it comes in pieces.
+OLD_WRITE_AT = '''\t\t} else if (starts_with(cmd, "oem write-darwin")) {
+'''
+
+NEW_WRITE_AT = '''\t\t} else if (starts_with(cmd, "oem write-darwin-at ")) {
+\t\t\tefi_block_io *bio = find_darwin_bio();
+\t\t\tconst uint8_t *src = (const uint8_t *)(uintptr_t)(win_base + RESIDENT_RD_OFFSET);
+\t\t\tuint64_t lba = parse_number(cmd + 21, 16);
+\t\t\tuint64_t done = 0;
+
+\t\t\tif (!resident_rd_size || (resident_rd_size & 4095) != 0) {
+\t\t\t\tfb_reply("FAIL", "bad staged image size");
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tif (bio == NULL) {
+\t\t\t\tfb_reply("FAIL", "darwin partition check failed");
+\t\t\t\treturn;
+\t\t\t}
+\t\t\tif (lba + ((resident_rd_size + 4095) >> 12) > DARWIN_WINDOW_BLOCKS) {
+\t\t\t\tfb_reply("FAIL", "the piece does not fit in the window");
+\t\t\t\treturn;
+\t\t\t}
+\t\t\twhile (done < resident_rd_size) {
+\t\t\t\tuint64_t chunk = resident_rd_size - done;
+\t\t\t\tuint32_t want;
+\t\t\t\tefi_status ws;
+
+\t\t\t\tif (chunk > BLOCK_BUFFER_SIZE) {
+\t\t\t\t\tchunk = BLOCK_BUFFER_SIZE;
+\t\t\t\t}
+\t\t\t\twant = ufs_crc32(src + done, chunk);
+\t\t\t\tws = bio->write_blocks(bio, bio->media->media_id,
+\t\t\t\t    lba + (done >> 12) + darwin_offset_blocks, chunk, (void *)(src + done));
+\t\t\t\tif (EFI_ERROR(ws)) {
+\t\t\t\t\tfb_reply("FAIL", "write_blocks error");
+\t\t\t\t\treturn;
+\t\t\t\t}
+\t\t\t\tbio->flush_blocks(bio);
+\t\t\t\tws = bio->read_blocks(bio, bio->media->media_id,
+\t\t\t\t    lba + (done >> 12) + darwin_offset_blocks, chunk, block_buffer);
+\t\t\t\tflush_dcache((uint64_t)(uintptr_t)block_buffer, (uint64_t)(uintptr_t)block_buffer + chunk);
+\t\t\t\tif (EFI_ERROR(ws) || ufs_crc32(block_buffer, chunk) != want) {
+\t\t\t\t\tfb_reply("FAIL", "readback verify mismatch");
+\t\t\t\t\treturn;
+\t\t\t\t}
+\t\t\t\tdone += chunk;
+\t\t\t\twdt_pet();
+\t\t\t}
+\t\t\tresident_rd_size = 0;
+\t\t\tfb_reply("OKAY", "darwin piece written");
+\t\t} else if (starts_with(cmd, "oem write-darwin")) {
+'''
+
+# The command has to be one the loader lets through.
+OLD_WHITELIST = '''str_eq(cmd,"oem write-darwin") ||'''
+
+NEW_WHITELIST = '''str_eq(cmd,"oem write-darwin") || starts_with(cmd,"oem write-darwin-at ") ||'''
+
 # The block service's own reads and writes of the window's blocks.
 OLD_IO = '''\t\t\t\ts = bio->write_blocks(bio, bio->media->media_id, lba, bytes, block_buffer);
 \t\t\t\tif (!EFI_ERROR(s)) {
@@ -259,6 +318,8 @@ REPLACEMENTS = [
     (OLD_STAGE_WRITE, NEW_STAGE_WRITE),
     (OLD_STAGE_BYTES, NEW_STAGE_BYTES),
     (OLD_FIND, NEW_FIND),
+    (OLD_WRITE_AT, NEW_WRITE_AT),
+    (OLD_WHITELIST, NEW_WHITELIST),
 ]
 
 
