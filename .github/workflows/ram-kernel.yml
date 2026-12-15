@@ -1,7 +1,7 @@
-name: LMI RAM XNU with FT3518
+name: LMI GL libraries
 on:
   push:
-    branches: [ios165-ram]
+    branches: [ios165-gl-62]
     paths: ['.github/workflows/ram-kernel.yml', 'kernel165/**']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Prepare RAM XNU with LMI fuel gauge and display drivers
+      - name: Prepare ARM64 source tree
         run: |
           git init -q source
           cd source
@@ -22,36 +22,6 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$rev"
           bash xnu/apply.sh
-          git init -q ../lmi
-          driver=803f943ca4e29c5a529686bd642918a92d9438d5
-          git -C ../lmi fetch --depth=1 https://github.com/lanyueliang12/k30pro-ios-por.git "$driver"
-          git -C ../lmi checkout -q --detach FETCH_HEAD
-          test "$(git -C ../lmi rev-parse HEAD)" = "$driver"
-          python3 ../kernel165/touch.py . xnu-src/xnu-8796.121.2 ../lmi
-          git init -q ../umi
-          umi=77fa050f34ec73c9d5dd8ee1025f82c32202a79a
-          git -C ../umi fetch --depth=1 https://github.com/JopangJovan/hackios-xnu-kernel-umi.git "$umi"
-          git -C ../umi checkout -q --detach FETCH_HEAD
-          test "$(git -C ../umi rev-parse HEAD)" = "$umi"
-          python3 ../kernel165/display.py xnu-src/xnu-8796.121.2 ../umi
-          python3 ../kernel165/gpu.py xnu-src/xnu-8796.121.2 ../umi
-          python3 ../kernel165/lmi.py xnu-src/xnu-8796.121.2 ../lmi --battery-only
-          sed -nE 's/^CONFIG_HAKIOS_([A-Z0-9_]+)=y/# CONFIG_HAKIOS_\1 is not set/p' configs/common_defconfig > ram.config
-          test "$(wc -l <ram.config)" -eq 25
-          # Keep the drivers the user sees as a phone: the GPU (the desktop was
-          # rendered by the CPU alone), the charger and the fuel gauge, the
-          # thermal and the CPU scaling. Storage and WLAN stay off: the RAM
-          # boot has no disk and no firmware for the radio.
-          for keep in ADRENO PMIC BATTERY BATTGUARD THERMAL CPUFREQ; do
-            sed -i "s/^# CONFIG_HAKIOS_${keep} is not set$/CONFIG_HAKIOS_${keep}=y/" ram.config
-          done
-          test "$(grep -c '^CONFIG_HAKIOS_.*=y$' ram.config)" -eq 6
-          python3 tools/hakios-config.py kernel --config "$PWD/ram.config"
-          grep -E 'HAKIOS_DRIVERS = \[ .+ \]' xnu-src/xnu-8796.121.2/config/MASTER.hakios
-          grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
-          grep hakios.display.c xnu-src/xnu-8796.121.2/bsd/conf/files
-          grep hakios.gpu.cpp xnu-src/xnu-8796.121.2/iokit/conf/files
-          grep MiniIOMobileFramebuffer xnu-src/xnu-8796.121.2/iokit/conf/files
       - name: Prepare kernel headers and tools
         run: |
           cd source
@@ -69,110 +39,45 @@ jobs:
             grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
             exit 1
           }
-      - name: Build kernel only
+      - name: Build Mesa Freedreno and Redwood GL for iOS 16.5
         run: |
+          set -eo pipefail
           cd source
-          set -o pipefail
-          cp ram.config .config
-          bash tools/make-kernel.sh -j4 BUILD_DSYM=0 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
-          mkdir "$GITHUB_WORKSPACE/out"
-          cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 "$GITHUB_WORKSPACE/out"/xnu-ram
-          cd "$GITHUB_WORKSPACE/out"
-          file xnu-ram
-          grep -aq XNULDRST xnu-ram
-          for marker in LMI_TOUCH_LINKED LMI_TOUCH_READY LMI_TOUCH_FIRST_READ redwood-touch; do
-            grep -aq "$marker" xnu-ram
-          done
-          shasum -a 256 xnu-ram
-      - uses: actions/upload-artifact@v6
-        with:
-          name: kernel-ram
-          path: out/xnu-ram
-          retention-days: 1
-
-  kernel-full:
-    if: "!contains(github.event.head_commit.message, '[ram-only]')"
-    # The persistent kernel: the whole driver set of the lmi port, with the UFS
-    # storage and the HFS+ volume that carries /private/var. The RAM job above
-    # keeps the same sources with the storage and the radio off, which is the
-    # safe way to try a driver change on the handset.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Prepare XNU with the lmi drivers and the HFS+ volume
-        run: |
-          git init -q source
-          cd source
-          rev=7867dc140043cdc3151886d67735b3894414e7bf
-          git fetch --depth=1 https://github.com/oosexgang/hakios-xnu-kernel.git "$rev"
-          git checkout -q --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$rev"
-          bash xnu/apply.sh
-          git init -q ../lmi
-          driver=803f943ca4e29c5a529686bd642918a92d9438d5
-          git -C ../lmi fetch --depth=1 https://github.com/lanyueliang12/k30pro-ios-por.git "$driver"
-          git -C ../lmi checkout -q --detach FETCH_HEAD
-          test "$(git -C ../lmi rev-parse HEAD)" = "$driver"
-          git init -q ../umi
-          umi=77fa050f34ec73c9d5dd8ee1025f82c32202a79a
-          git -C ../umi fetch --depth=1 https://github.com/JopangJovan/hackios-xnu-kernel-umi.git "$umi"
-          git -C ../umi checkout -q --detach FETCH_HEAD
-          test "$(git -C ../umi rev-parse HEAD)" = "$umi"
-          git init -q ../hfs
-          hfs=31d5ec238dfab485e78a9a30b8b92d13e8914f03
-          git -C ../hfs fetch --depth=1 https://github.com/apple-oss-distributions/hfs.git "$hfs"
-          git -C ../hfs checkout -q --detach FETCH_HEAD
-          test "$(git -C ../hfs rev-parse HEAD)" = "$hfs"
-          python3 ../kernel165/touch.py . xnu-src/xnu-8796.121.2 ../lmi
-          python3 ../kernel165/display.py xnu-src/xnu-8796.121.2 ../umi
-          python3 ../kernel165/gpu.py xnu-src/xnu-8796.121.2 ../umi
-          python3 ../kernel165/lmi.py xnu-src/xnu-8796.121.2 ../lmi
-          python3 ../kernel165/darwin-window.py xnu-src/xnu-8796.121.2
-          python3 ../kernel165/hfs.py xnu-src/xnu-8796.121.2 ../lmi ../hfs
-          python3 tools/hakios-config.py kernel --config configs/common_defconfig
-          grep lmi_panel.c xnu-src/xnu-8796.121.2/bsd/conf/files
-          grep hakios.display.c xnu-src/xnu-8796.121.2/bsd/conf/files
-          grep hakios_hfs_iokit.c xnu-src/xnu-8796.121.2/bsd/conf/files
-          grep 'hakios_hfs' xnu-src/xnu-8796.121.2/config/MASTER.arm64.bcm2837
-          grep 'HAKIOS_HFS' xnu-src/xnu-8796.121.2/config/MASTER
-          grep 'hakios_hfs_register' xnu-src/xnu-8796.121.2/bsd/kern/bsd_init.c
-      - name: Prepare kernel headers and tools
-        run: |
-          cd source
-          set -o pipefail
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y clang flex bison m4 libxml2 libxml2-dev automake autoconf libtool libz-dev libbsd-dev libtinfo6 uuid-dev libssl-dev
-          mkdir -p "$HOME/theos/toolchain"
-          curl -fLsS --retry 3 https://github.com/L1ghtmann/llvm-project/releases/download/test-210562a/iOSToolchain-x86_64.tar.xz -o "$RUNNER_TEMP/ios.tar.xz"
-          tar -xJf "$RUNNER_TEMP/ios.tar.xz" -C "$HOME/theos/toolchain"
-          "$HOME/theos/toolchain/linux/iphone/bin/ld" -v
-          git clone -q --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/theos/sdks"
-          git -C "$HOME/theos/sdks" sparse-checkout set iPhoneOS16.5.sdk
-          JOBS=3 bash xnu-deps/setup.sh 2>&1 | tail -60 || {
-            tail -48 xnu-deps/exporthdrs.log
-            grep -iE 'error:|not found|no such file|\*\*\*' xnu-deps/exporthdrs.log | head -15
+          sudo apt-get -qq install -y meson ninja-build llvm llvm-18 llvm-18-tools python3-venv python3-pip
+          git init -q ../user
+          u=906425b75e02b4f99eb5d7bb1ef7c9583472d772
+          git -C ../user fetch --depth=1 https://github.com/oosexgang/hackios-xnu-userland.git "$u"
+          git -C ../user checkout -q --detach FETCH_HEAD
+          cp -a ../user/tools/mesa ../user/tools/mk-mesa.sh tools/
+          cp -a ../user/userland .
+          source ./xnu-env.sh
+          export THEOS="$HOME/theos"
+          export PATH="$THEOS/toolchain/linux/iphone/bin:/usr/lib/llvm-18/bin:$PATH"
+          if ! command -v install_name_tool; then
+            ln -sf /usr/lib/llvm-18/bin/llvm-objcopy "$RUNNER_TEMP/llvm-install-name-tool"
+            sed -i 's/^install_name_tool /llvm-install-name-tool /' tools/mk-mesa.sh
+          fi
+          export PATH="$RUNNER_TEMP:$PATH"
+          sed -i 's/nm -gU /llvm-nm -gU /g;s/ninja -C/ninja -j3 -C/g' tools/mk-mesa.sh
+          DRIVERS=softpipe,freedreno bash -x tools/mk-mesa.sh || {
+            cd xnu-deps/build/mesa
+            tail -35 meson-setup.log || true
+            grep -E 'error:|FAILED:' ninja.log |head -20 || true
+            tail -10 ninja.log || true
             exit 1
           }
-      - name: Build kernel only
-        run: |
-          cd source
-          set -o pipefail
-          cp configs/common_defconfig .config
-          bash tools/make-kernel.sh -j4 BUILD_DSYM=0 2>&1 | tee "$RUNNER_TEMP/k.log" | tail -45 || { grep -iE 'error:|undefined symbol' "$RUNNER_TEMP/k.log" | head -20; exit 1; }
-          mkdir "$GITHUB_WORKSPACE/out"
-          cp xnu-src/xnu-8796.121.2/BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837 "$GITHUB_WORKSPACE/out"/xnu-full
-          cd "$GITHUB_WORKSPACE/out"
-          file xnu-full
-          grep -aq XNULDRST xnu-full
-          for marker in LMI_TOUCH_LINKED LMI_TOUCH_READY redwood-touch hakios_hfs_iokit; do
-            grep -aq "$marker" xnu-full
-          done
-          shasum -a 256 xnu-full
+          M="$PWD/xnu-deps/build/mesa/out"
+          mkdir -p ../out
+          cd userland
+          mkdir -p obj
+          python3 mkeagl.py src/eagl_slots.txt "$M/gl.xml" "$M/exported-gl.txt" src/eagl.c > obj/eagl_gen.h
+          xnu-clang -arch arm64 -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" -O1 -dynamiclib -install_name /redwood/lib/libredwood-gl.dylib -Iobj -framework CoreFoundation -framework IOKit -framework IOSurface -lobjc "$M/libOSMesa.8.dylib" -o ../../out/libredwood-gl.dylib src/eagl.c src/gl_osmesa.c
+          cp "$M/libOSMesa.8.dylib" ../../out/
+          cd ../../out
+          file *.dylib
+          sha256sum *.dylib
       - uses: actions/upload-artifact@v6
         with:
-          name: kernel-full
-          path: out/xnu-full
+          name: gl-165
+          path: out/*.dylib
           retention-days: 1
