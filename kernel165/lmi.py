@@ -15,7 +15,7 @@ from pathlib import Path
 import hashlib
 import sys
 
-TREE, PORT = map(Path, sys.argv[1:])
+TREE, PORT = map(Path, sys.argv[1:3])
 SRC = PORT / 'patches/kernel'
 
 FILES = {
@@ -55,6 +55,12 @@ def install(rel, sha):
 
 
 def main():
+    if sys.argv[3:] == ['--battery-only']:
+        rel = 'bsd/dev/hakios.battery.c'
+        install(rel, FILES[rel])
+        return
+    if sys.argv[3:]:
+        raise SystemExit('unexpected driver selection')
     for rel, sha in FILES.items():
         install(rel, sha)
     for name, target in EXTRA_DIRS.items():
