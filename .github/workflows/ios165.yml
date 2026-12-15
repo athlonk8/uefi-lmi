@@ -1,7 +1,7 @@
 name: LMI 20F66 RAM components
 on:
   push:
-    branches: [ios165-ram]
+    branches: [ios165-wlan-native-boot-61]
     paths: ['ram165/**', '.github/workflows/ios165.yml']
 permissions:
   contents: read
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [firmware, firmware64]
+        component: [firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
