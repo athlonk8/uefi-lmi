@@ -21,7 +21,7 @@ def cp61(line):
     args=m.group(1)
     if args.count('fb_queue=1 fb_beat=0')!=1:
         sys.exit('Unexpected framebuffer arguments: '+args)
-    args=args.replace('fb_queue=1 fb_beat=0','fb_queue=2 fb_beat=1 touch_lat=1 fbscale=2')
+    args=args.replace('fb_queue=1 fb_beat=0','fb_queue=2 fb_beat=1 touch_lat=1 fbscale=2 gpu=1')
     return line[:m.start(1)]+args+line[m.end(1):]
 s=cp61(s)
 def between(a,b,body):
