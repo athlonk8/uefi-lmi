@@ -24,6 +24,7 @@ if [[ "$1" == loader || "$1" == firmware || "$1" == firmware64 ]]; then
         python3 "$repo/ram165/ram-only.py" umi/devices/xiaomi-mi-10/loader/loader.c
     fi
 python3 "$repo/ram165/read-head.py" umi/devices/xiaomi-mi-10/loader/loader.c
+python3 "$repo/ram165/super.py" umi/devices/xiaomi-mi-10/loader/loader.c
     python3 userland/ios165/fetch-from-ipsw.py Firmware/all_flash/DeviceTree.d22ap.im4p dt.im4p
     cd umi
     bash xnuloader/mkidentity.sh ../dt.im4p
